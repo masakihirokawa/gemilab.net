@@ -5,19 +5,19 @@ import { useLocale } from "next-intl";
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
     "CLI 0.71.1 — Gemini CLI の安定版は v0.71.1、プレビューは v0.72.0-preview.0（ともに 11/24）のままです",
-    "CARBON — API の Gemini 4 Carbon は 11/30 で導入価格が終わります。残り2日です",
-    "RESTORE — /restore が失敗したのに、会話が古い履歴に置き換わるという報告が出ています",
-    "2.5 ROUTE — 12/1 から gemini-2.5-pro は 3.8-flash、2.5-flash は 3.5-flash-lite へ自動で回ります。残り3日です",
-    "IMAGE — 「Gemini が画像を見られないと言う」ときの解説が、よく読まれています",
-    "NEW CHAT — 長くなった会話で答えがぶれてきたら、要点をまとめて新しいチャットで始め直すのも手です",
+    "NIGHTLY — Gemini CLI の nightly 版は 11/26 から3日続けて公開に失敗しています。安定版には影響ありません",
+    "2.5 ROUTE — 12/1 から gemini-2.5-pro は 3.8-flash、2.5-flash は 3.5-flash-lite へ自動で回ります。残り2日です",
+    "CRLF — Windows で作ったファイルを編集すると、差分が全行変更に見えるという報告が出ています",
+    "IMAGE — 「Gemini が画像を見られないと言う」ときの解説が、引き続きよく読まれています",
+    "GEMS — 毎回書いている指示は Gem にまとめておくと、会話を始めるたびに書かずに済みます",
   ],
   en: [
-    "CLI 0.71.1 — Gemini CLI stable stays at v0.71.1 and preview at v0.72.0-preview.0 (both 11/24)",
-    "CARBON — Introductory pricing for Gemini 4 Carbon on the API ends 11/30. 2 days left",
-    "RESTORE — Users report a failed /restore still replacing the conversation with older history",
-    "2.5 ROUTE — From 12/1, gemini-2.5-pro reroutes to 3.8-flash and 2.5-flash to 3.5-flash-lite. 3 days left",
-    "IMAGE — Our guide to \"Gemini says it can't see your image\" is one of the most-read pages",
-    "NEW CHAT — When a long chat starts drifting, summarize it and pick up in a fresh one",
+    "CLI 0.71.1 — Gemini CLI stable is still v0.71.1, with v0.72.0-preview.0 as preview (both 11/24)",
+    "NIGHTLY — Gemini CLI nightly builds have failed to publish three days in a row since 11/26. Stable is unaffected",
+    "2.5 ROUTE — From 12/1, gemini-2.5-pro reroutes to 3.8-flash and 2.5-flash to 3.5-flash-lite. 2 days left",
+    "CRLF — Users report diffs showing every line changed when editing files with Windows line endings",
+    "IMAGE — Our guide to \"Gemini says it can't see your image\" remains one of the most-read pages",
+    "GEMS — Typing the same instructions every time? Save them as a Gem and skip the setup",
   ]
 };
 
