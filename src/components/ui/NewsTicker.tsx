@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "CLI 0.71.1 — Gemini CLI の安定版は v0.71.1、プレビューは v0.72.0-preview.0（ともに 11/24）のままです",
-    "NIGHTLY — Gemini CLI の nightly 版は 11/26 から3日続けて公開に失敗しています。安定版には影響ありません",
-    "2.5 ROUTE — 12/1 から gemini-2.5-pro は 3.8-flash、2.5-flash は 3.5-flash-lite へ自動で回ります。残り2日です",
-    "CRLF — Windows で作ったファイルを編集すると、差分が全行変更に見えるという報告が出ています",
-    "IMAGE — 「Gemini が画像を見られないと言う」ときの解説が、引き続きよく読まれています",
-    "GEMS — 毎回書いている指示は Gem にまとめておくと、会話を始めるたびに書かずに済みます",
+    "CLI 0.71.1 — Gemini CLI は週末の新版なし。安定版 v0.71.1、プレビュー v0.72.0-preview.0 のままです",
+    "GENIE 4 — 11/19 に Genie 4 が Interactions API で一般提供になりました（有料枠のみ）",
+    "2.5 ROUTE — 明日 12/1 から 2.5 系の呼び出しは新しいモデルへ自動で振り替わります。残り1日です",
+    "PRO LIMIT — Google AI Pro で週の上限が想定より早く尽きる、という報告が出ています",
+    "PLANS — 無料版と有料版で何が変わるかを確かめたい方が増えています",
+    "NPM 12 — npm 12 で Gemini CLI の npm ci が止まる報告があります。導入前に npm の版を確認を",
   ],
   en: [
-    "CLI 0.71.1 — Gemini CLI stable is still v0.71.1, with v0.72.0-preview.0 as preview (both 11/24)",
-    "NIGHTLY — Gemini CLI nightly builds have failed to publish three days in a row since 11/26. Stable is unaffected",
-    "2.5 ROUTE — From 12/1, gemini-2.5-pro reroutes to 3.8-flash and 2.5-flash to 3.5-flash-lite. 2 days left",
-    "CRLF — Users report diffs showing every line changed when editing files with Windows line endings",
-    "IMAGE — Our guide to \"Gemini says it can't see your image\" remains one of the most-read pages",
-    "GEMS — Typing the same instructions every time? Save them as a Gem and skip the setup",
+    "CLI 0.71.1 — No new Gemini CLI release over the weekend. Stable v0.71.1, preview v0.72.0-preview.0",
+    "GENIE 4 — Genie 4 became generally available on the Interactions API on 11/19 (paid tier only)",
+    "2.5 ROUTE — Starting tomorrow, 12/1, calls to Gemini 2.5 models are rerouted automatically. One day left",
+    "PRO LIMIT — Some Google AI Pro users report hitting the weekly limit far sooner than expected",
+    "PLANS — More readers want to know what actually changes between the free and paid plans",
+    "NPM 12 — npm ci for Gemini CLI fails on npm 12 for some users. Check your npm version first",
   ]
 };
 
