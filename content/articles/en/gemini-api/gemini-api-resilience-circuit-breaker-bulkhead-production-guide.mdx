@@ -5,6 +5,7 @@ category: "gemini-api"
 level: "advanced"
 premium: true
 date: "2026-04-22T19:45"
+updated: "2026-11-29T18:44"
 author: "Gemini Lab"
 description: "A production-ready resilience playbook for Gemini API: circuit breakers, bulkheads, jittered retries, and model fallback chains — with working Python so your service stays up even when the upstream doesn't."
 tags: ["gemini-api", "resilience", "circuit-breaker", "bulkhead", "production", "fallback", "python"]
@@ -17,9 +18,11 @@ Last month, an indie product I run leaning heavily on the Gemini API went nearly
 
 This article collects the four patterns I added afterwards: bulkheads, circuit breakers, jittered retries, and model fallback chains. We'll look at each one individually, then stack them together into a single flow you can drop into a FastAPI or any async Python service. The goal is not to avoid failure; it's to contain failure, so that a bad ten minutes for Gemini doesn't turn into a bad ten minutes for your users. I'll share the numbers I watch in production, the thresholds that survived contact with real traffic, and the misconfigurations that cost me sleep so you can skip those lessons.
 
+> Assumptions (checked against the official docs, November 2026): the tier names "pro" and "flash" below are roles, not model IDs. Map them to whatever the official model list currently shows — for example `gemini-4-neon` or `gemini-4-carbon` at the top, `gemini-3.8-flash` in the middle, and `gemini-3.5-flash-lite` as the light tier. Per the deprecations page, starting December 1, 2026, requests to `gemini-2.5-pro` are routed to `gemini-3.8-flash`, and `gemini-2.5-flash` to `gemini-3.5-flash-lite`. The code assumes the Python `google-genai` SDK.
+
 ## Why You Have to Design for Failure With External AI APIs
 
-Gemini publishes SLAs, but transient 429s (rate limited), 503s (service unavailable), and tail-latency spikes happen anyway — especially during peak hours on the US West Coast. A single failure isn't the problem. The problem is the cascade: Gemini slows down → your FastAPI workers block waiting for responses → your worker pool drains → unrelated endpoints (search, static content, webhooks) start timing out → from the outside, your whole product looks dead.
+Even on the Gemini API, transient 429s (rate limited), 503s (service unavailable), and tail-latency spikes happen anyway — especially during peak hours on the US West Coast. A single failure isn't the problem. The problem is the cascade: Gemini slows down → your FastAPI workers block waiting for responses → your worker pool drains → unrelated endpoints (search, static content, webhooks) start timing out → from the outside, your whole product looks dead.
 
 My original implementation made this cascade worse, not better. I had a `try/except` with five retries. When Gemini got slow, every user hit five retries in parallel, and a three-minute upstream blip turned into a twenty-minute outage on my side. My Cloudflare dashboard showed CPU sitting around 10% while upstream connection counts pinned to the limit and every downstream request rolled over into timeouts — a textbook saturation failure.
 
@@ -34,7 +37,7 @@ The design I'll walk through has four layers, traversed in this order on every c
 - **Layer 3: Retries with exponential backoff and jitter** — for narrow, recoverable errors (429, 5xx), retry a few times with randomized spacing
 - **Layer 4 (closest to Gemini): Fallback chain** — try Pro, then Flash, then a local model, then cache — in that order, with the first one that works winning
 
-These layers are useful on their own but only really shine when stacked. The combination is what gets you from "my service is down because Gemini is down" to "my service is slightly degraded for a handful of users while Gemini recovers." On my own service after stacking all four, a thirty-minute partial outage on the upstream side produced an end-to-end user-visible success rate above 98% — not because nothing was wrong, but because most users landed on Flash or cache without ever noticing. That's the shape of a resilient system: from the outside, "nothing happened," while the dashboards tell a completely different story. Your users' trust is built in the space between those two views.
+These layers are useful on their own but only really shine when stacked. The combination is what gets you from "my service is down because Gemini is down" to "my service is slightly degraded for a handful of users while Gemini recovers." On my own service, after stacking all four, a long partial outage upstream stopped showing up as a visible drop in user-facing success — not because nothing was wrong, but because most users landed on Flash or cache without ever noticing. That's the shape of a resilient system: from the outside, "nothing happened," while the dashboards tell a completely different story. Your users' trust is built in the space between those two views.
 
 ## Layer 1: Bulkheads — Give Each Feature Its Own Pool
 
@@ -145,8 +148,11 @@ class CircuitBreaker:
                 raise CircuitOpenError(f"circuit '{self.name}' is OPEN")
             self.state = State.HALF_OPEN
 
-        # HALF_OPEN serializes trial requests — this is the critical invariant.
+        # Let exactly one probe through; reject the rest instead of queueing them.
         if self.state == State.HALF_OPEN:
+            if self._half_open_lock.locked():
+                self.total_requests_rejected += 1
+                raise CircuitOpenError(f"circuit '{self.name}' is HALF_OPEN (probe in flight)")
             async with self._half_open_lock:
                 return await self._try_and_update(fn)
 
@@ -170,6 +176,8 @@ class CircuitOpenError(RuntimeError):
     pass
 ```
 
+An earlier version of this code made later requests wait on the lock during HALF_OPEN. The trouble is that the moment the probe finishes, every waiting request marches into Gemini one after another — a small wave aimed at an upstream that has only just recovered. Rejecting them immediately is the quieter choice, so that's what the code does now.
+
 After deploying this, my observed behavior during a late-night Gemini incident went from "every worker hanging" to "first ten failures trip the breaker, next 30 seconds return `CircuitOpenError` instantly from our side, then one probe succeeds and everything goes back to normal." Workers no longer hang waiting on a sick upstream. The second the breaker trips, subsequent requests fail in microseconds instead of seconds — and that millisecond-vs-second difference is exactly what keeps your worker pool alive.
 
 **A common mistake**: setting `failure_threshold` too low. Three feels aggressive and safe, but Gemini occasionally bursts three consecutive 429s even under normal load, and you'd trip the breaker on healthy traffic. I ended up at 10 — low enough to react quickly to a real outage, high enough to absorb normal noise. Fifty is too slow to matter. The 10–15 range is where I land in practice.
@@ -190,53 +198,94 @@ For 429s and transient 5xx, a short retry often recovers cleanly. The critical a
 ```python
 # What this solves: without jitter, every client retries on the same
 # cadence and slams the upstream in synchronized waves, delaying recovery.
+# Assumes the google-genai SDK's built-in retry is turned off (next section).
 import asyncio
 import random
+from google.genai import errors
 
-async def retry_with_jitter(
-    fn,
-    *,
-    max_retries: int = 3,
-    base_sec: float = 0.5,
-    max_sec: float = 8.0,
-    retry_on=(429, 500, 502, 503, 504),
-):
-    last_exc = None
+RETRYABLE = {408, 429, 500, 502, 503, 504}
+
+def is_retryable(e: errors.APIError) -> bool:
+    if e.code not in RETRYABLE:
+        return False  # 400 / 401 / 402 / 403 / 404 won't fix themselves
+    # A 429 from an exhausted *daily* quota won't recover today.
+    # Wording can change between versions, so confirm against your own logs.
+    text = f"{e.status} {e.message}".lower()
+    if e.code == 429 and ("per day" in text or "perday" in text or "quota_exceeded" in text):
+        return False
+    return True
+
+async def retry_with_jitter(fn, *, max_retries: int = 3, base_sec: float = 0.5, max_sec: float = 8.0):
     for attempt in range(max_retries + 1):
         try:
             return await fn()
-        except HttpStatusError as e:
-            last_exc = e
-            if e.status_code not in retry_on:
-                raise  # never retry 400 / 401 / 403
-            if attempt == max_retries:
+        except errors.APIError as e:
+            if not is_retryable(e) or attempt == max_retries:
                 raise
             backoff = min(base_sec * (2 ** attempt), max_sec)
-            sleep_sec = random.uniform(0, backoff)  # full jitter
-            await asyncio.sleep(sleep_sec)
-    raise last_exc  # unreachable
-
-class HttpStatusError(RuntimeError):
-    def __init__(self, status_code: int, message: str = "") -> None:
-        super().__init__(message)
-        self.status_code = status_code
+            await asyncio.sleep(random.uniform(0, backoff))  # full jitter
 ```
 
 Two subtle points:
 
-**Retry only on a whitelist.** 400 Bad Request will be 400 forever — retrying it just burns tokens and wall-clock time. Same with 401 and 403. Only 429 and 5xx deserve retries.
+**Retry only on a whitelist.** 400 Bad Request will be 400 forever — retrying it just burns tokens and wall-clock time. Same with 401, 403, and the 402 you get when Prepay credits run out. Google's troubleshooting guide says the same thing: retry transient errors like 429, 408, and 5xx, and don't retry 400, 402, or 403. On top of that, I exclude exhausted daily quota.
 
-**Do not nest retry inside the circuit breaker.** If you do, the retries bump the breaker's failure counter and trip OPEN unnecessarily. The order I use is: `call_with_fallback → bulkhead.run → breaker.call → retry_with_jitter → tier.call`. The retry happens at the innermost layer, inside a single API call. Getting this ordering right is the difference between a breaker that protects you and a breaker that flaps constantly and wakes you up at 3 AM for nothing.
+**Keep retries inside a single call, below the breaker — never around it.** If the breaker sees every individual retry as a failure, the retries bump its counter and trip it OPEN unnecessarily; it should see one failure per exhausted retry sequence. The order I use is: `call_with_fallback → bulkhead.run → breaker.call → retry_with_jitter → tier.call`. The retry happens at the innermost layer, inside a single API call. Getting this ordering right is the difference between a breaker that protects you and a breaker that flaps constantly and wakes you up at 3 AM for nothing.
+
+## Is Your Retry Stacked on Top of the SDK's?
+
+After I added my own retry, the number of Gemini calls in my logs came out far higher than the number of user requests, and I stopped to stare at it for a while. The cause was simple: the `google-genai` SDK was already retrying on its own.
+
+Google's troubleshooting guide states that the Python SDK retries transient errors such as 429 and 5xx by default — up to four times, starting around 1 second and backing off to a maximum of 60 seconds. In the SDK's `HttpRetryOptions`, `attempts` is the maximum number of attempts *including* the original request; it defaults to 5, and 0 or 1 means no retries (checked against `python-genai` in November 2026).
+
+Multiply it out: 5 SDK attempts × 4 of mine (first try plus 3) is up to 20 calls per tier. With three fallback tiers, that's up to 60. And because the SDK's delay can stretch to 60 seconds, the nested timeouts described later quietly fall apart inside the SDK. I had built the very retry amplification this article warns about — together with the SDK, without noticing.
+
+```python
+# What this solves: stops the SDK's built-in retry from multiplying with
+# your own, and makes the SDK respect the per-call timeout budget.
+from google import genai
+from google.genai import types
+
+# The API key is read from the GEMINI_API_KEY environment variable.
+client = genai.Client(
+    http_options=types.HttpOptions(
+        timeout=20_000,  # milliseconds — upper bound for one call
+        retry_options=types.HttpRetryOptions(attempts=1),  # 1 = no retries
+    ),
+)
+
+async def call_tier(model: str, prompt: str) -> str:
+    resp = await client.aio.models.generate_content(model=model, contents=prompt)
+    # Record which model actually answered, so silent routing shows up later.
+    # (log_model is your own logging helper.)
+    log_model(requested=model, served=resp.model_version)
+    return resp.text
+```
+
+Note that `timeout` is in milliseconds. Write `20` thinking "seconds" and you get 20 ms, and every call fails instantly. I tripped on that one too.
+
+<table>
+<thead><tr><th>Where retries live</th><th>Fits when</th><th>Watch out for</th></tr></thead>
+<tbody>
+<tr><td>SDK defaults only</td><td>Small scripts or batches with no breaker or fallback</td><td>Delays can stretch to 60 s — make sure that stays under your outer timeout</td></tr>
+<tr><td>Your own (<code>retry_with_jitter</code>) with SDK <code>attempts=1</code></td><td>Production services with circuit breakers and fallback</td><td>You own the retry conditions, so you also own excluding 402 and daily-quota exhaustion</td></tr>
+<tr><td>Both, left at defaults</td><td>There's no good reason</td><td>Attempts multiply, and neither breaker counts nor timeout nesting make sense anymore</td></tr>
+</tbody>
+</table>
+
+**If you build the defenses yourself, own the retry and switch the SDK's off.** For a small script with no defenses, the SDK defaults are the safest choice. Since I drew that line, my call counts and request counts finally match.
 
 ## Layer 4: Fallback Chain — Pro, Then Flash, Then Local, Then Cache
 
-This is the centerpiece. When Gemini 2.5 Pro's breaker is OPEN, Flash often isn't. When both are down, you can still serve a precomputed cached answer. Serving a slightly worse answer beats serving no answer almost every time.
+This is the centerpiece. When your top tier's breaker is OPEN, a Flash-class model often isn't. When both are down, you can still serve a precomputed cached answer. Serving a slightly worse answer beats serving no answer almost every time.
 
 ```python
 # What this solves: keep the service responsive even when Gemini Pro is
 # unavailable — by degrading to Flash, then to a local model, then cache.
+import asyncio
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Optional
+from google.genai import errors
 
 @dataclass
 class ModelTier:
@@ -260,7 +309,7 @@ async def call_with_fallback(
                 return await tier.breaker.call(invoke)
             result = await tier.bulkhead.run(guarded)
             return tier.name, result
-        except (CircuitOpenError, BulkheadFullError, HttpStatusError) as e:
+        except (CircuitOpenError, BulkheadFullError, errors.APIError, asyncio.TimeoutError) as e:
             errors.append(f"{tier.name}: {type(e).__name__}")
             continue
 
@@ -275,8 +324,8 @@ class AllTiersFailed(RuntimeError):
 
 # Usage
 tiers = [
-    ModelTier("pro",   call_pro,   breaker_pro,   BULKHEADS["report"]),
-    ModelTier("flash", call_flash, breaker_flash, BULKHEADS["summary"]),
+    ModelTier("pro",   call_pro,   breaker_pro,   BULKHEADS["report"]),   # e.g. gemini-4-neon
+    ModelTier("flash", call_flash, breaker_flash, BULKHEADS["summary"]),  # e.g. gemini-3.8-flash
     ModelTier("local", call_local, breaker_local, BULKHEADS["chat"]),
 ]
 
@@ -284,7 +333,7 @@ source, answer = await call_with_fallback(prompt, tiers, redis_cache_lookup)
 # source == "flash" means Pro was down and we recovered by serving Flash
 ```
 
-Two operational notes. First, **always log and emit the winning tier name**. You may not show it to users, but you absolutely want an alert when the rate of `source == "cache"` spikes, because that means both Pro and Flash are down and you're about to be in serious trouble. Mine sits on a Datadog dashboard.
+Two operational notes. First, **always log and emit the winning tier name**. You may not show it to users, but you absolutely want an alert when the rate of `source == "cache"` spikes, because that means both Pro and Flash are down and you're about to be in serious trouble. I keep that ratio at the very top of my dashboard.
 
 Second, **whether to disclose the degradation to users is a product decision**, not a technical one. For conversational UIs it's often worth a small indicator ("Simplified response mode"). For background batch jobs, silent degradation is usually fine. Either way, the system's behavior should be legible to you via logs even when it's invisible to users.
 
@@ -295,7 +344,6 @@ If you park a local LLM (say Gemma 3 or Llama 3.1 8B) at the bottom of the stack
 - **Latency is in a different world.** Flash returns in ~800ms, a local 8B on CPU is several seconds. Tier-specific timeouts are required.
 - **Quality delta is visible.** You should probably tell the user, at least subtly, that they're in a degraded mode.
 
-If you're evaluating how to run Gemma locally for this purpose, the [Gemma 4 local execution and zero-cost AI app guide](/articles/gemini-updates/gemma-4-local-execution-zero-cost-app) walks through the mechanics end to end — including the hardware tradeoffs that make this practical for a small team.
 
 ## Graceful Degradation: Your Last Line Is the Cache
 
@@ -305,7 +353,7 @@ When every tier fails, what you serve from cache determines whether users see a 
 - **Template cache**: normalize variable slots in prompts like `"Tell me about product {X}"` and hit on the templated part
 - **Default response**: a per-feature static fallback ("We're experiencing high load, here's a simplified response") — the last line when nothing else matches
 
-The [Gemini API Redis semantic cache guide](/articles/gemini-api/gemini-api-redis-semantic-cache-guide) covers the semantic layer in detail and pairs well with this architecture.
+How this app-side cache divides work with Gemini's own caching (Context Caching and Implicit Caching) is covered in [my notes on Gemini API caching strategy](/articles/gemini-api/gemini-api-caching-strategy-masterclass-production). I think of the semantic cache as the outage answer and Gemini's caching as the everyday cost lever — keeping those roles separate avoids a lot of confusion.
 
 The value of a default response only becomes obvious during an outage. Empirically, **a slightly off-target answer beats a 5xx every time** for user retention. This is where engineering correctness and product correctness split — and product correctness wins. An unhappy user who got a plausible response will usually try again in ten minutes. A user who got a 500 may never come back.
 
@@ -319,6 +367,25 @@ Cache that only fills from live traffic is cache that's empty when you need it m
 
 These warm-ups run entirely outside the hot path, so they don't contribute to saturation. The investment in warm-up infrastructure pays back the first time Gemini is down for 30 minutes and your cache hit rate is 60% instead of 5%.
 
+## Reading the Symptoms: Which Layer Is Talking?
+
+In the middle of an incident, losing track of which layer is reacting leads you to fix the wrong thing. This is the table I walk top to bottom every time. Error code names follow the official API errors page (November 2026).
+
+<table>
+<thead><tr><th>Symptom</th><th>Likely cause</th><th>How to confirm</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>429 for seconds to minutes, then recovers on its own</td><td>Per-minute or per-second limit (<code>rate_limit_exceeded</code>)</td><td>Line up time of day with concurrency; check whether bulkhead rejections overlap</td><td>Retry with jitter; lower the concurrency cap in the bulkhead</td></tr>
+<tr><td>429 that lasts until the date rolls over</td><td>Daily quota exhausted (<code>quota_exceeded</code>)</td><td>Check whether the message mentions a daily limit; check usage in AI Studio</td><td>Stop retrying, drop that tier for the rest of the day, request a higher limit if needed</td></tr>
+<tr><td>402</td><td>Prepay credits depleted (<code>payment_required</code>)</td><td>The billing balance</td><td>Don't retry. Fallback tiers in the same project won't pass either, so go straight to a degraded answer</td></tr>
+<tr><td>Intermittent 503</td><td>Temporary overload (<code>service_unavailable</code>)</td><td>Do other model tiers still succeed?</td><td>Backoff plus fallback. If the breaker keeps flapping, revisit the threshold and <code>reset_timeout_sec</code></td></tr>
+<tr><td>504</td><td>Client-side deadline too short (<code>deadline_exceeded</code>)</td><td>The SDK <code>timeout</code> (in ms) and input/output length</td><td>The docs suggest removing or increasing the client deadline; pick a value that still fits the timeout nesting below</td></tr>
+<tr><td>404, or the answering model differs from the one requested</td><td>A retired or routed model ID (<code>model_not_found</code>)</td><td>Compare requested model with <code>resp.model_version</code> in logs</td><td>Update the ID. Fallback tends to hide this, so read it alongside fallback rate</td></tr>
+<tr><td>Every tier raises <code>CircuitOpenError</code> at once</td><td>A breaker shared across tiers, or a threshold set too low</td><td>Do <code>total_opened</code> increments line up across tiers?</td><td>One breaker per tier; bring the threshold back to 10–15</td></tr>
+</tbody>
+</table>
+
+For a step-by-step on 504s, see [how to fix DEADLINE_EXCEEDED on the Gemini API](/articles/gemini-api/gemini-api-deadline-exceeded-error-fix-guide).
+
 ## Four Design Mistakes I See Repeatedly
 
 ### Mistake 1: Circuit breaker without bulkhead
@@ -331,9 +398,11 @@ Long Pro-tuned prompts (few-shot examples, elaborate system instructions) often 
 
 If you use DSPy, per-model prompt optimization is a deep topic in its own right — the [Gemini × DSPy auto-prompt optimization guide](/articles/gemini-advanced/gemini-dspy-prompt-auto-optimization-guide) pairs well with the fallback design here.
 
-### Mistake 3: Per-pod circuit breakers in large fleets
+### Mistake 3: Treating every 429 as "just wait"
 
-Independent breakers in ten pods produce "one-lung" states: half open, half closed. Either share state in Redis, or reduce the per-pod threshold so the cluster trips as a group. The [Gemini API production architecture patterns 2026](/articles/gemini-advanced/gemini-api-production-architecture-patterns-2026) article has more on this dimension.
+It's tempting to read every 429 as "busy," but the official error table splits them. `rate_limit_exceeded` (per-minute or per-second limits) means wait and retry with backoff; `quota_exceeded` (the daily quota) means wait for the reset or request an increase. For a 402 — depleted Prepay credits — the docs say plainly: don't retry. On `generateContent` these can look like the same 429, so log the full message and tell them apart there.
+
+If you meet daily exhaustion with nothing but a circuit breaker, it sends a HALF_OPEN probe every 30 seconds and flaps open and shut all day. Once you've identified daily exhaustion, take that tier out of rotation until the reset and let fallback carry the load. I wrote up the kinds of limits and how I watch them in [my notes on Gemini API rate limits and 429s](/articles/gemini-api/gemini-api-rate-limiting-quota-management-production-guide).
 
 ### Mistake 4: Timeouts that don't nest
 
@@ -433,20 +502,28 @@ async def instrumented_call(tier, prompt):
 
 The breaker-state gauge is the quiet killer-feature: plotting it alongside the Pro-tier's error rate makes "when did the breaker trip, and for how long?" a single glance in Grafana. Before I added this, my incident reviews were ten minutes of combing through logs; now I can answer the timing question in ten seconds.
 
+## Three Misreadings Worth Correcting
+
+- **"The SDK doesn't retry unless I tell it to."** It's the other way around: `google-genai` makes up to 5 attempts by default, counting the original. Check `retry_options` before you add your own retry.
+- **"A 429 always clears if you wait."** Exhausted daily quota and 402 won't. The official error table separates what's safe to retry from what isn't.
+- **"With fallback in place, model retirements can't hurt me."** Fallback catches "it broke," not "it changed." With the December 1, 2026 routing of the 2.5 models, the ID keeps working while a different model answers. Logging `resp.model_version` gives you a reason when quality shifts.
+
+## The Next Wall: Passing the Remaining Time Down
+
+Once all four layers are in, the next thing that tends to bite is that every layer has a fixed timeout and none of them knows how much time the user has left. If the Pro tier spends 18 seconds failing and you then hand the Flash tier another 20, the whole request blows through its outer limit and nobody gets an answer. Pass "seconds remaining" into `call_with_fallback` and compute each tier's `timeout` from it, and the nesting holds. The [DEADLINE_EXCEEDED write-up](/articles/gemini-api/gemini-api-deadline-exceeded-error-fix-guide) mentioned above connects well with this step.
+
 ## Testing Your Resilience Without Breaking Production
 
 The uncomfortable truth: if you haven't tested your resilience patterns against an actual failure, you don't know if they work. Three lightweight ways to test them that don't require a production incident:
 
-- **Fault injection in staging**: use a Gemini client wrapper that randomly raises `HttpStatusError(503)` for, say, 20% of calls. Run your load test and confirm the fallback chain kicks in as expected.
+- **Fault injection in staging**: use a Gemini client wrapper that randomly raises `errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "injected"}})` for, say, 20% of calls. Run your load test and confirm the fallback chain kicks in as expected.
 - **Breaker exercise tests**: a unit test that calls `breaker.call` with a function that always raises, confirms the state goes CLOSED → OPEN after `failure_threshold`, then waits past `reset_timeout_sec` and confirms HALF_OPEN.
 - **Chaos week**: once a quarter, pick a low-traffic window and flip a feature flag that force-returns `CircuitOpenError` from the Pro tier for 10 minutes. Watch end-to-end success rate. If it dips below 95%, your fallback chain needs work.
 
 I run the first two in CI. The third I do by hand every three months or so. The first time you run a chaos exercise you almost always find something that doesn't behave as designed — a timeout that didn't nest correctly, a log line that wasn't actually being written, a dashboard that lagged five minutes. Better to find these in a controlled window than in an incident.
 
-## One Small Step for Tomorrow Morning
+## One Small Step
 
-If you read this far and want to actually ship something Monday, here's my advice: **don't try to add all four layers at once.** Start with a single bulkhead on your heaviest feature — `asyncio.Semaphore(3)` around your report-generation endpoint, say. Watch it for a week. You'll immediately see how much smaller the blast radius of an upstream hiccup becomes.
+If I could suggest just one next step: open the code that creates your Gemini client and check whether `retry_options` and `timeout` are set at all. If they aren't, your own retry and the SDK's may already be stacked on each other.
 
-From there, layer in the circuit breaker, then retries, then the fallback chain, in that order. Three to four weeks in, you'll have a service that stays up when Gemini doesn't. The unglamorous truth of running an AI product is that the defensive design work — the stuff users never notice — ends up being what differentiates a product that holds users from one that loses them to every transient outage upstream. Your users don't pay you for Gemini; they pay you for service that responds. Protecting that is worth just as much engineering investment as any feature on the roadmap.
-
-One more thing worth saying, since many resilience articles skip it: resilience work is **emotional** infrastructure too. When you wake up at 3 AM to a page, the quality of the system you shipped three months ago determines whether you can go back to sleep in ten minutes or whether you'll be up for the next four hours. Every hour you spend on bulkheads and circuit breakers is an hour you're investing in your future self — and that future self will thank you more than you currently expect.
+From there, add a single bulkhead to your heaviest feature, then layer in the circuit breaker, retries, and the fallback chain one at a time. Within a few weeks you'll be close to a service that stays up when Gemini doesn't. Your users don't come for Gemini; they come for a service that responds — and the unglamorous design that protects that is, I still feel, worth as much care as any feature on the roadmap.
