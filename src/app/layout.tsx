@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     "AI", "LLM", "ナレッジベース", "使い方", "入門",
     "Gemini tutorial", "Gemini guide", "Gemini Lab",
   ],
-  authors: [{ name: "Masaki Hirokawa", url: "https://dolice.design" }],
+  authors: [{ name: "Masaki Hirokawa", url: "https://dolice.net" }],
   creator: "Masaki Hirokawa",
   publisher: "Gemini Lab",
   openGraph: {
