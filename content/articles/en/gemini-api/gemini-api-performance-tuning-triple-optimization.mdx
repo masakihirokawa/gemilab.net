@@ -1,765 +1,518 @@
 ---
-title: "Gemini API Production Performance Tuning — A Triple Optimization Strategy for Latency, Throughput, and Cost"
+title: "Gemini API Production Performance Tuning — Removing Latency, Throughput, and Cost Bottlenecks One at a Time"
 slug: "gemini-api-performance-tuning-triple-optimization"
 category: "gemini-api"
 level: "advanced"
 premium: true
 date: "2026-04-12T12:00"
+updated: "2026-11-29T13:45"
 author: "Gemini Lab"
-description: "Learn how to simultaneously optimize latency, throughput, and cost in production Gemini API deployments. Covers Flex/Priority inference, Context Caching, intelligent model routing, and async batch processing with working code and benchmark results."
+description: "A rewritten guide to lowering Gemini API latency, throughput limits, and cost together, updated for the December 1 automatic reroute of the 2.5 models (3.5 Flash-Lite, 3.8 Flash, 4 Argon). Covers streaming retries that never duplicate output, choosing Standard, Flex, Priority, or Batch, break-even-based Context Caching, three-lane model routing, 429-aware flow control, and thinking_level, with runnable code and a symptom triage table."
 tags: ["gemini-api", "performance", "optimization", "production", "latency", "throughput", "cost", "flex-inference", "context-caching", "streaming"]
 highlights:
-  - "The full pipeline architecture that cut P95 TTFT from 1.8s to 0.6s (67% reduction) in real production"
-  - "Concrete break-even thresholds for Context Caching and Model Routing that took monthly Gemini API spend from $420 to $180 (57% cut)"
-  - "An AdaptiveRateLimiter tuning approach that recovers throughput automatically when 429 errors spike"
-
+  - "The 12/1 reroute (2.5 Pro to 3.8 Flash, 2.5 Flash to 3.5 Flash-Lite), month-by-month prices, and a single models.py for every model name"
+  - "Streaming retries that never resend delivered text, and batch calls that go back through the rate limiter on every retry"
+  - "A seven-row triage table (symptom, cause, check, fix) and a one-line rule for picking Standard, Flex, Priority, or Batch"
 ---
-Behind an indie app and a handful of technical blogs, I lean on the Gemini API for article generation, SEO audits, and member-only delivery. None of it is flashy, but once you keep it running every day, you start hitting the **response latency wall, the end-of-month bill, and the throughput ceiling** all at once — and fixing one tends to make another worse. This is a record of wrestling with that three-way tension.
+I was reading the morning report for an overnight tagging run on my wallpaper app when all three problems showed up on the same screen: responses were slower, the bill was higher, and the log was full of 429s. I tried to fix everything at once. The day I added retries to the streaming path, I shipped a new bug — the same paragraph appeared twice on screen. The retry itself wasn't the problem. **I was restarting the stream from the top without remembering what I had already sent.**
 
-This article distills what worked and what didn't, measured across roughly several hundred thousand tokens per month. Every pattern below was validated on a small indie-developer stack — not theoretical tuning, just what survived contact with real production traffic.
+This page is a rewrite of how I handle latency, throughput, and cost together, with runnable code and a triage table. Because the Gemini API starts automatically rerouting the 2.5 models on December 1, 2026, I've also updated every model name and price to what's current.
 
-## Can You Have Fast, Cheap, and High-Volume All at Once?
+The one thing I'd like you to take away up front: you don't pick two of the three. **You measure first, then remove one bottleneck at a time.** The order below is measurement → perceived speed → pricing tiers → caching → model routing → flow control → thinking depth.
 
-When you start running Gemini API in production, you hit three walls almost immediately: the **response speed** your users feel, the **bill** that arrives at the end of the month, and the **processing capacity** when traffic spikes. The frustrating part is that these three form a classic tradeoff triangle. Faster models cost more, cutting costs inflates latency, and pushing throughput affects both.
+## The Ground Rules as of November 2026 — The December 1 Reroute and the Model Table
 
-From my experience running multiple production services on the Gemini API, I can tell you this tradeoff can be **significantly relaxed through design pattern choices**. This article presents implementation strategies that optimize all three axes simultaneously, backed by real benchmark data and working code.
+The previous version of this article assumed `gemini-2.5-flash` and `gemini-2.5-pro`. According to the official deprecations page, **starting December 1, 2026, `gemini-2.5-pro` is automatically routed to `gemini-3.8-flash` and `gemini-2.5-flash` to `gemini-3.5-flash-lite`, billed at the destination model's price.** Your code keeps working, which is exactly why your measurements and invoice change without anyone noticing.
 
-## Anatomy of Latency — What Actually Makes Responses Slow
+<table>
+  <thead>
+    <tr><th>Model in your code</th><th>Model that answers from 12/1</th><th>Input / output (per 1M tokens)</th><th>Watch out for</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>gemini-2.5-flash</code></td><td><code>gemini-3.5-flash-lite</code></td><td>$0.30 / $2.50</td><td>Same text price; different output behavior</td></tr>
+    <tr><td><code>gemini-2.5-pro</code></td><td><code>gemini-3.8-flash</code></td><td>$0.75 / $3.75 (through 12/31) → $1.50 / $7.50 (from 2027-01-01)</td><td>Price doubles in January</td></tr>
+    <tr><td><code>gemini-4-argon</code> (heavy work)</td><td>unchanged</td><td>$2.00 / $10.00 (through 11/30) → $4.00 / $20.00 (from 12/1)</td><td>No explicit caching; <code>temperature</code> and friends are ignored</td></tr>
+  </tbody>
+</table>
 
-To improve Gemini API response times, you first need a precise picture of where delays occur. Many developers have a vague sense that "the model is slow," but in reality, bottlenecks differ across the network, input processing, inference, and output generation phases.
+These are the values listed on the official [Pricing](https://ai.google.dev/gemini-api/docs/pricing) page as of November 2026. Because two introductory-price deadlines fall a month apart, the gap between Argon and 3.8 Flash is widest in December. I keep my estimates split by month for that reason.
 
-This profiling code measures the time spent in each phase:
+Every snippet in this article pulls model names from one module, so a reroute means editing one file.
 
 ```python
-import time
-import google.genai as genai
+# models.py — model names and prices live here only (as of 2026-11; check official Pricing)
+from datetime import date
 
-client = genai.Client(api_key="YOUR_API_KEY")
+LITE = "gemini-3.5-flash-lite"   # classification, tagging, short summaries
+FLASH = "gemini-3.8-flash"       # default: chat and most generation
+HEAVY = "gemini-4-argon"         # long multi-step work and hard reasoning only
 
-def profile_request(model: str, prompt: str, **kwargs) -> dict:
-    """Profile each phase of a Gemini API request"""
-    timings = {}
+# (date this price starts applying in my calculations, input, output) USD per 1M tokens, newest first
+PRICES = {
+    LITE:  [(date(2026, 1, 1), 0.30, 2.50)],
+    FLASH: [(date(2027, 1, 1), 1.50, 7.50), (date(2026, 9, 2), 0.75, 3.75)],
+    HEAVY: [(date(2026, 12, 1), 4.00, 20.00), (date(2026, 1, 1), 2.00, 10.00)],
+}
 
-    # Network connection + request dispatch
-    t0 = time.perf_counter()
-    stream = client.models.generate_content_stream(
-        model=model,
-        contents=prompt,
-        config=genai.types.GenerateContentConfig(**kwargs),
-    )
-
-    # Time To First Token (TTFT)
-    first_chunk = None
-    for chunk in stream:
-        if first_chunk is None:
-            timings["ttft"] = time.perf_counter() - t0
-            first_chunk = chunk
-            tokens_received = 1
-            continue
-        tokens_received += 1
-
-    timings["total"] = time.perf_counter() - t0
-    timings["generation"] = timings["total"] - timings["ttft"]
-    timings["tokens"] = tokens_received
-    timings["tokens_per_sec"] = tokens_received / timings["generation"] if timings["generation"] > 0 else 0
-
-    return timings
-
-# Example: Compare Flash vs Pro performance
-for model in ["gemini-2.5-flash", "gemini-2.5-pro"]:
-    result = profile_request(model, "Implement binary search in Python and explain its time complexity")
-    print(f"\n{model}:")
-    print(f"  TTFT: {result['ttft']:.2f}s")
-    print(f"  Total: {result['total']:.2f}s")
-    print(f"  Tokens/sec: {result['tokens_per_sec']:.1f}")
-
-# Expected output:
-# gemini-2.5-flash:
-#   TTFT: 0.38s
-#   Total: 2.14s
-#   Tokens/sec: 142.3
-# gemini-2.5-pro:
-#   TTFT: 1.12s
-#   Total: 5.87s
-#   Tokens/sec: 68.7
+def price_on(model: str, day: date) -> tuple[float, float]:
+    """Return the (input, output) price valid on that day. Unknown models raise."""
+    for start, inp, out in PRICES[model]:
+        if day >= start:
+            return inp, out
+    raise KeyError(f"{model}: no price registered for {day}")
 ```
 
-What this profiler reveals is the gap between TTFT and generation speed. Flash's TTFT is roughly one-third of Pro's, and its generation throughput is about twice as fast. But "just use Flash for everything" isn't the right answer. Using Flash for complex tasks that need Pro leads to lower output quality and more retries, ultimately increasing both total cost and latency.
+The `KeyError` is deliberate. An estimate that silently computes an unknown model at zero dollars is how an unnoticed loss begins.
 
-## Streaming for Dramatically Better Perceived Speed
+## Measure First — Break "Slow" Into Parts
 
-The "speed" users perceive isn't actually determined by the total response completion time — it's the **time until the first character appears on screen**. With streaming, you can start returning responses to users at the TTFT mark.
-
-However, streaming implementations have pitfalls. Simply using `generate_content_stream` without proper error handling and timeout logic leaves you exposed:
+"Slow" is never one thing. It splits into time to first token (TTFT), generation time, and time lost to retries. The old profiler counted stream chunks and called them tokens, which understated generation speed. The fixed version reads the real output token count from the final chunk's `usage_metadata`.
 
 ```python
+# profile.py — TTFT, total time, and output tokens/sec for one request
+import time
+from google import genai
+from models import LITE, FLASH
+
+client = genai.Client()  # reads GEMINI_API_KEY from the environment
+
+def profile_request(model: str, prompt: str) -> dict:
+    t0 = time.perf_counter()
+    ttft = None
+    usage = None
+    served = None
+    for chunk in client.models.generate_content_stream(model=model, contents=prompt):
+        if ttft is None and chunk.text:
+            ttft = time.perf_counter() - t0
+        if chunk.usage_metadata:          # totals arrive on the last chunk
+            usage = chunk.usage_metadata
+        served = getattr(chunk, "model_version", None) or served
+    total = time.perf_counter() - t0
+    out_tokens = (usage.candidates_token_count or 0) if usage else 0
+    thoughts = (getattr(usage, "thoughts_token_count", 0) or 0) if usage else 0
+    gen = total - (ttft or total)
+    return {
+        "requested": model, "served": served,
+        "ttft_s": round(ttft or -1, 3), "total_s": round(total, 3),
+        "out_tokens": out_tokens, "thought_tokens": thoughts,
+        "out_tok_per_s": round(out_tokens / gen, 1) if gen > 0 else None,
+    }
+
+if __name__ == "__main__":
+    for m in (LITE, FLASH):
+        print(profile_request(m, "Write a Python binary search and explain its complexity in three lines."))
+```
+
+The output has this shape (the numbers vary a lot by environment and time of day, so I'm only showing the structure):
+
+```text
+{'requested': 'gemini-3.5-flash-lite', 'served': 'gemini-3.5-flash-lite', 'ttft_s': ..., 'total_s': ..., 'out_tokens': ..., 'thought_tokens': 0, 'out_tok_per_s': ...}
+```
+
+The point of this function is logging `requested` and `served` side by side. From December 1, any row that asked for `gemini-2.5-flash` will show a different `served` name, and the log itself tells you the day your baseline changed underneath you.
+
+## Streaming for Perceived Speed — Retry Only When Nothing Has Been Sent
+
+Perceived speed is set by TTFT more than total time. But as my opening mistake shows, if a stream drops mid-way and you restart from the beginning, the user sees the same text twice.
+
+Before (old version), it retried unconditionally:
+
+```python
+# Before (excerpt): restarts from the top even after yielding text
+for attempt in range(max_retries + 1):
+    try:
+        async for chunk in await client.aio.models.generate_content_stream(...):
+            yield chunk.text
+        return
+    except Exception:
+        await asyncio.sleep(2 ** attempt)   # <- already-sent text streams again
+```
+
+After, it branches on how much has gone out. If nothing was sent, it retries. If something was sent, it hands the decision back to the caller.
+
+```python
+# stream.py — streaming that never shows the same text twice
 import asyncio
 from google import genai
-from google.genai import types
+from google.genai import errors
+from models import FLASH
 
-client = genai.Client(api_key="YOUR_API_KEY")
+client = genai.Client()
 
-async def resilient_stream(
-    model: str,
-    prompt: str,
-    timeout_seconds: float = 30.0,
-    max_retries: int = 2,
-):
-    """Streaming generation with timeout and retry support"""
-    last_error = None
+class StreamCut(Exception):
+    """The stream broke after partial output. `sent` holds what was already delivered."""
+    def __init__(self, sent: str, cause: Exception):
+        super().__init__(f"stream cut after {len(sent)} chars: {cause}")
+        self.sent = sent
 
+RETRYABLE = (429, 500, 503, 504)
+
+async def safe_stream(prompt: str, model: str = FLASH, max_retries: int = 2):
     for attempt in range(max_retries + 1):
+        sent = []
         try:
-            buffer = []
-            async for chunk in await client.aio.models.generate_content_stream(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.7,
-                    max_output_tokens=2048,
-                ),
-            ):
+            stream = await client.aio.models.generate_content_stream(model=model, contents=prompt)
+            async for chunk in stream:
                 if chunk.text:
-                    buffer.append(chunk.text)
-                    yield chunk.text  # Send to client immediately
-
-            return  # Success — exit the retry loop
-
-        except Exception as e:
-            last_error = e
-            if attempt < max_retries:
-                # Exponential backoff: 1s, 2s, 4s...
-                wait = 2 ** attempt
-                print(f"⚠ Attempt {attempt+1} failed: {e}. Retry in {wait}s")
-                await asyncio.sleep(wait)
-            else:
-                raise RuntimeError(
-                    f"Streaming failed after {max_retries+1} attempts: {last_error}"
-                )
-
-# Integration with FastAPI
-# from fastapi import FastAPI
-# from fastapi.responses import StreamingResponse
-# app = FastAPI()
-#
-# @app.get("/chat")
-# async def chat(q: str):
-#     return StreamingResponse(
-#         resilient_stream("gemini-2.5-flash", q),
-#         media_type="text/plain",
-#     )
+                    sent.append(chunk.text)
+                    yield chunk.text
+            return
+        except errors.APIError as e:
+            if sent:                       # anything delivered? never resend
+                raise StreamCut("".join(sent), e) from e
+            if e.code not in RETRYABLE or attempt == max_retries:
+                raise
+            await asyncio.sleep(2 ** attempt)
 ```
 
-Why is retry-enabled streaming necessary? In production, network blips and transient server overloads can sever connections mid-stream. A naive streaming implementation sends truncated responses straight to users. Exponential backoff retries handle transient failures transparently.
+When the UI catches `StreamCut`, it can show a "continue" button or send the delivered text back as context and ask for the rest. Which is cheaper comes down to paying for the delivered text again as input versus paying for a full regeneration. My rough rule: short answers restart, long answers continue.
 
-## Flex and Priority Inference — Explicit Control Over Cost and Latency
+**Text that has reached the screen never reaches it twice.** I design every retry path backwards from that sentence.
 
-The Flex and Priority inference tiers introduced in April 2026 let you **explicitly choose** the cost-latency tradeoff at the application level.
+## Choosing a Pricing Tier — Standard, Flex, Priority, Batch
 
-Here's how the three tiers break down:
+Flex and Priority inference tiers arrived in the Gemini API in April 2026. On the official pricing table, Flex costs half of Standard, the same as Batch (I checked this on the 3.7 Flash and 3.8 Flash rows). Priority costs more than Standard and gets processed first when capacity is tight.
 
-- **Standard (default)**: Normal pricing, normal latency. Best for interactive chat and real-time responses
-- **Flex**: 50% off Standard pricing. Latency ranges from 1 to 15 minutes with no guarantees. Use for background processing and non-interactive tasks
-- **Priority**: 1.75–2x Standard pricing. Guaranteed lowest latency and highest availability. For payment processing, customer-facing chatbots, and other zero-downtime scenarios
+<table>
+  <thead>
+    <tr><th>Tier</th><th>Price</th><th>How you wait</th><th>Good for</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Standard</td><td>Baseline</td><td>Synchronous, normal latency</td><td>Chat where a person is waiting</td></tr>
+    <tr><td>Priority</td><td>Above Standard (check the multiplier on Pricing)</td><td>Synchronous, prioritized under load</td><td>Support flows that must not stall</td></tr>
+    <tr><td>Flex</td><td>Half of Standard</td><td>Synchronous, no latency guarantee</td><td>Background work that can wait minutes</td></tr>
+    <tr><td>Batch</td><td>Half of Standard</td><td>Asynchronous job, collect later</td><td>Large overnight runs</td></tr>
+  </tbody>
+</table>
 
-The key pattern is **using multiple tiers within the same application**:
+Here is the decision in one line: **if a person is waiting, Standard; if it truly can't stall, Priority; if it can wait minutes, Flex; if tomorrow morning is fine, Batch.** Flex and Batch cost the same, so the only difference is whether you want the result on the same connection.
+
+The old version sent the tier through a custom HTTP header. I couldn't match that against the official instructions, so I removed it. Now tier selection lives in one function, and I copy the exact field name from the official [Flex inference](https://ai.google.dev/gemini-api/docs/flex-inference) and [Priority inference](https://ai.google.dev/gemini-api/docs/priority-inference) samples.
 
 ```python
-from google import genai
-from google.genai import types
+# tiers.py — the only place tiers are chosen. Copy the field name from the official sample into TIER_FIELD.
+from dataclasses import dataclass
 
-client = genai.Client(api_key="YOUR_API_KEY")
+TIER_FIELD = None   # the config field name shown in the official sample; None means send as Standard
 
-class AdaptiveInference:
-    """Automatically select inference tier based on request characteristics"""
+@dataclass
+class Job:
+    user_waiting: bool       # is a person waiting on screen?
+    must_not_fail: bool      # would a slowdown under load hurt?
+    deadline_s: int          # seconds until the result is needed
 
-    def __init__(self):
-        self.model = "gemini-2.5-flash"
+def choose_tier(job: Job) -> str:
+    if job.user_waiting:
+        return "priority" if job.must_not_fail else "standard"
+    if job.deadline_s >= 6 * 3600:
+        return "batch"       # tomorrow is fine -> hand it to the Batch API
+    return "flex"
 
-    async def generate(
-        self,
-        prompt: str,
-        priority: str = "auto",
-        user_facing: bool = True,
-    ) -> str:
-        # Automatic tier selection
-        if priority == "auto":
-            tier = self._select_tier(prompt, user_facing)
-        else:
-            tier = priority
-
-        config_kwargs = {
-            "temperature": 0.7,
-            "max_output_tokens": 2048,
-        }
-
-        # Configure Flex / Priority tier
-        if tier == "flex":
-            config_kwargs["http_options"] = {"headers": {"X-Goog-Api-Service-Tier": "flex"}}
-        elif tier == "priority":
-            config_kwargs["http_options"] = {"headers": {"X-Goog-Api-Service-Tier": "priority"}}
-
-        response = await client.aio.models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config=types.GenerateContentConfig(**config_kwargs),
-        )
-        return response.text
-
-    def _select_tier(self, prompt: str, user_facing: bool) -> str:
-        """Determine tier from request characteristics"""
-        # User is actively waiting → Standard or Priority
-        if user_facing:
-            if len(prompt) < 500:
-                return "standard"  # Short prompts are fast enough on Standard
-            return "priority"  # Long interactive requests need low latency
-
-        # Background processing → Flex for 50% cost savings
-        return "flex"
-
-# Usage examples
-engine = AdaptiveInference()
-
-# User conversation: Standard for immediate response
-# answer = await engine.generate("What's the bug in this function?", user_facing=True)
-
-# Batch report generation: Flex for 50% cost reduction
-# report = await engine.generate(long_document, user_facing=False)
-
-# Payment confirmation: Priority for maximum reliability
-# confirmation = await engine.generate(payment_prompt, priority="priority")
+def tier_config(tier: str) -> dict:
+    """Extra keys for generate_content's config. Adds nothing while TIER_FIELD is unset."""
+    if tier in ("standard", "batch") or TIER_FIELD is None:
+        return {}
+    return {TIER_FIELD: tier}
 ```
 
-The design insight here is separating tier selection from business logic. The simple rule based on `user_facing` flag and prompt length works, but in practice these refinements proved effective:
+With `TIER_FIELD` unset, everything goes out as Standard. That costs more, but it's safer than sending a field that doesn't exist. Give Flex calls their own client timeout. If you route background work to Flex while keeping your short chat timeout, you'll read "the cheaper tier fails more" when the real cause is your timeout.
 
-1. Shift batch processing to Flex during off-peak hours (late night) for maximum savings
-2. Keep enterprise-facing endpoints on Priority permanently for SLA compliance
-3. Use Standard for internal tools, which balances cost and speed well
+## Context Caching — Decide by Minimum Tokens and Call Frequency
 
-## Context Caching — Slashing Costs for Repeated Contexts
+The old "minimum 32,768 tokens" figure was outdated. As of September 2026, the official [Context caching](https://ai.google.dev/gemini-api/docs/caching) page lists 4,096 for 3.5–3.8 Flash and 3.1 Pro Preview, and 2,048 for the 2.5 models. On top of that, `gemini-4-argon` does not support explicit caching (`cachedContents`).
 
-Gemini API's Context Caching dramatically reduces the cost of repeatedly sending the same system prompts or reference documents. Cached token input costs drop to roughly 25% of normal rates.
-
-However, Context Caching has a minimum threshold of 32,768 tokens. It doesn't work for short prompts, and the cache itself incurs storage costs. Without understanding the break-even point, you can actually increase costs:
+The other defect: the old `get_or_create_cache` promised to return `None` below break-even, but never called its own check. Its "characters ÷ 4" token estimate is also far off for Japanese text. The fixed version counts with `count_tokens` and only creates a cache when the math works.
 
 ```python
-from google import genai
-from google.genai import types
+# cache.py — explicit caching that refuses to create a losing cache
 import hashlib
+from google import genai
+from google.genai import types
+from models import FLASH, HEAVY
 
-client = genai.Client(api_key="YOUR_API_KEY")
+client = genai.Client()
 
-class SmartCacheManager:
-    """Automatic cache management with break-even analysis"""
+MIN_TOKENS = {"gemini-3.8-flash": 4096}   # models not listed default to the larger 4,096
+NO_EXPLICIT_CACHE = {HEAVY}
 
-    # Cache storage: $1.00 / 1M tokens / hour (for 2.5 Flash)
-    # Normal input: $0.15 / 1M tokens
-    # Cached input: $0.0375 / 1M tokens (75% discount)
-    # Break-even: cache is cheaper when used N+ times per hour
-    # N = storage_cost / (normal_cost - cached_cost)
-    # N ≈ $1.00 / ($0.15 - $0.0375) = 8.9 requests/hour
+def worth_caching(model: str, tokens: int, calls_per_hour: float,
+                  input_price: float, cached_price: float, storage_per_hour: float) -> bool:
+    """Does hourly savings beat hourly storage? (all prices USD per 1M tokens)"""
+    if model in NO_EXPLICIT_CACHE or tokens < MIN_TOKENS.get(model, 4096):
+        return False
+    saved = calls_per_hour * tokens * (input_price - cached_price) / 1e6
+    storage = tokens * storage_per_hour / 1e6
+    return saved > storage
 
-    BREAK_EVEN_REQUESTS_PER_HOUR = 9
+_registry: dict[str, str] = {}
 
-    def __init__(self):
-        self._cache_registry: dict[str, str] = {}  # hash -> cache_name
-        self._request_counts: dict[str, list[float]] = {}
-
-    def _content_hash(self, content: str) -> str:
-        return hashlib.sha256(content.encode()).hexdigest()[:16]
-
-    def should_cache(self, content: str, expected_rpm: float) -> bool:
-        """Determine whether caching makes economic sense"""
-        token_estimate = len(content) / 4  # rough estimate
-        if token_estimate < 32768:
-            return False  # Below minimum token threshold
-        return expected_rpm * 60 >= self.BREAK_EVEN_REQUESTS_PER_HOUR
-
-    async def get_or_create_cache(
-        self,
-        system_content: str,
-        model: str = "gemini-2.5-flash",
-        ttl_minutes: int = 60,
-    ) -> str | None:
-        """Retrieve existing cache or create new one"""
-        content_hash = self._content_hash(system_content)
-
-        if content_hash in self._cache_registry:
-            return self._cache_registry[content_hash]
-
-        cache = await client.aio.caches.create(
-            model=model,
-            config=types.CreateCachedContentConfig(
-                contents=[
-                    types.Content(
-                        role="user",
-                        parts=[types.Part(text=system_content)],
-                    )
-                ],
-                ttl=f"{ttl_minutes * 60}s",
-                display_name=f"ctx-{content_hash}",
-            ),
-        )
-        self._cache_registry[content_hash] = cache.name
-        return cache.name
-
-    async def generate_with_cache(
-        self,
-        cache_name: str,
-        user_prompt: str,
-        model: str = "gemini-2.5-flash",
-    ) -> str:
-        """Generate content using cached context"""
-        response = await client.aio.models.generate_content(
-            model=model,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                cached_content=cache_name,
-                temperature=0.7,
-            ),
-        )
-        return response.text
-
-# Usage: Process many customer support queries with the same knowledge base
-# manager = SmartCacheManager()
-# cache = await manager.get_or_create_cache(knowledge_base_text)
-# if cache:
-#     answer = await manager.generate_with_cache(cache, user_question)
-# else:
-#     # Low frequency — normal request is cheaper
-#     answer = await client.aio.models.generate_content(...)
+def get_cache(model: str, system_text: str, calls_per_hour: float, prices: dict) -> str | None:
+    key = hashlib.sha256(f"{model}\n{system_text}".encode()).hexdigest()[:16]
+    if key in _registry:
+        return _registry[key]
+    tokens = client.models.count_tokens(model=model, contents=system_text).total_tokens
+    if not worth_caching(model, tokens, calls_per_hour, **prices):
+        return None
+    cache = client.caches.create(
+        model=model,
+        config=types.CreateCachedContentConfig(
+            system_instruction=system_text, ttl="3600s", display_name=f"ctx-{key}"),
+    )
+    _registry[key] = cache.name
+    return cache.name
 ```
 
-The automated break-even calculation is the key innovation. "Cache everything just in case" backfires for low-frequency contexts, where storage costs exceed the savings. In practice, caching only proved beneficial for contexts accessed 10+ times per hour.
+Pass today's `input_price`, `cached_price`, and `storage_per_hour` from the Pricing page in `prices`. I keep prices outside the function because break-even moves the day an introductory price ends.
 
-## Intelligent Model Routing — Automatic Model Selection by Task Difficulty
+Confirm it's working with `usage_metadata.cached_content_token_count`. If it keeps coming back 0, you're either under the minimum or calling a different model than the one the cache was built for. Automatic rerouting is very good at causing the second case, so look at the number at least once around December 1. I wrote more about keeping per-generation minimums in a lookup table in the [caching strategy article](/articles/gemini-api/gemini-api-caching-strategy-masterclass-production).
 
-Using the same model for every request is like delivering all packages with a semi-truck. For lightweight packages, a van is perfectly adequate. Similarly, routing simple tasks to Flash and complex ones to Pro optimizes both cost and latency.
+## Model Routing — Three Lanes, and Count the Misroutes
 
-The challenge is determining "is Flash sufficient for this request, or does it need Pro?" This implementation uses **heuristics plus lightweight classification**:
+Sending everything to one model is like moving every parcel by truck. I run three lanes: Lite for classification and tagging, Flash for most work, Argon only for long multi-step tasks.
+
+The old router had two defects. It checked `context_tokens > 50000` first, so the `> 100000` branch could never run. And its sample output (0.85) didn't match what the code actually computed (0.75). The fixed version checks the larger threshold first and also uses expected output length.
 
 ```python
+# router.py — three lanes, always returning the reason
 import re
 from dataclasses import dataclass
-from google import genai
-from google.genai import types
-
-client = genai.Client(api_key="YOUR_API_KEY")
+from models import LITE, FLASH, HEAVY
 
 @dataclass
-class RoutingDecision:
+class Route:
     model: str
+    score: float
     reason: str
-    estimated_cost_multiplier: float  # Relative to Flash baseline
 
-class ModelRouter:
-    """Route requests based on task complexity"""
+HIGH = [r"(分析|比較|analy[sz]e|compare).*(詳細|detail)", r"(設計|design).*(システム|system)",
+        r"(証明|prove|theorem)", r"(リファクタ|refactor)"]
+LOW = [r"(翻訳|translate|要約|summar)", r"(分類|classif|タグ|tag)", r"(整形|format|変換|convert)"]
 
-    COMPLEXITY_SIGNALS = {
-        "high": [
-            r"(?:analyze|compare).*(?:detail|comprehensive|thorough)",
-            r"(?:design|architect).*(?:system|production|scalable)",
-            r"(?:refactor|optimize).*(?:code|performance)",
-            r"(?:math|prove|theorem|derive)",
-        ],
-        "low": [
-            r"(?:translate|summarize|summarise)",
-            r"(?:format|convert|transform)",
-            r"(?:list|enumerate|bullet)",
-            r"(?:simple|short|brief|quick)",
-        ],
-    }
+def route(prompt: str, context_tokens: int = 0, expected_out_tokens: int = 300) -> Route:
+    score, why = 0.5, []
+    for p in HIGH:
+        if re.search(p, prompt, re.I):
+            score += 0.15; why.append(f"high:{p[:12]}")
+    for p in LOW:
+        if re.search(p, prompt, re.I):
+            score -= 0.15; why.append(f"low:{p[:12]}")
+    if context_tokens > 100_000:          # check the larger threshold first
+        score += 0.2; why.append("ctx>100k")
+    elif context_tokens > 50_000:
+        score += 0.1; why.append("ctx>50k")
+    if expected_out_tokens > 800:
+        score += 0.1; why.append("out>800")
+    elif expected_out_tokens < 200:
+        score -= 0.1; why.append("out<200")
+    score = max(0.0, min(1.0, round(score, 2)))
+    model = HEAVY if score >= 0.75 else LITE if score < 0.35 else FLASH
+    return Route(model, score, ",".join(why) or "baseline")
 
-    def route(self, prompt: str, context_tokens: int = 0) -> RoutingDecision:
-        complexity = self._estimate_complexity(prompt, context_tokens)
-
-        if complexity >= 0.7:
-            return RoutingDecision(
-                model="gemini-2.5-pro",
-                reason=f"High complexity ({complexity:.2f}): Pro model needed",
-                estimated_cost_multiplier=8.0,
-            )
-        elif complexity >= 0.4:
-            return RoutingDecision(
-                model="gemini-2.5-flash",
-                reason=f"Medium complexity ({complexity:.2f}): Flash sufficient",
-                estimated_cost_multiplier=1.0,
-            )
-        else:
-            return RoutingDecision(
-                model="gemini-2.5-flash",
-                reason=f"Low complexity ({complexity:.2f}): Flash with lower tokens",
-                estimated_cost_multiplier=1.0,
-            )
-
-    def _estimate_complexity(self, prompt: str, context_tokens: int) -> float:
-        score = 0.5  # baseline
-
-        for pattern in self.COMPLEXITY_SIGNALS["high"]:
-            if re.search(pattern, prompt, re.IGNORECASE):
-                score += 0.15
-
-        for pattern in self.COMPLEXITY_SIGNALS["low"]:
-            if re.search(pattern, prompt, re.IGNORECASE):
-                score -= 0.15
-
-        if context_tokens > 50000:
-            score += 0.1
-        elif context_tokens > 100000:
-            score += 0.2
-
-        if len(prompt) > 2000:
-            score += 0.1
-
-        return max(0.0, min(1.0, score))
-
-# Usage
-router = ModelRouter()
-
-# Simple task → Flash
-decision = router.route("Translate this to Japanese: Hello world")
-print(f"Model: {decision.model}, Reason: {decision.reason}")
-# Output: Model: gemini-2.5-flash, Reason: Low complexity (0.35): Flash with lower tokens
-
-# Complex task → Pro
-decision = router.route("Analyze this microservice architecture, identify bottlenecks, and design a detailed improvement plan", context_tokens=80000)
-print(f"Model: {decision.model}, Reason: {decision.reason}")
-# Output: Model: gemini-2.5-pro, Reason: High complexity (0.85): Pro model needed
+if __name__ == "__main__":
+    print(route("Translate this into Japanese: Hello world", expected_out_tokens=50))
+    print(route("Analyze this microservice setup and give detailed improvements", context_tokens=80_000))
 ```
 
-In production, this routing pattern **reduced API costs by approximately 40%**. About 70% of requests turned out to be simple tasks that Flash handled perfectly well. The caveat: if routing accuracy is low, quality degradation and increased retries can make things worse. Regularly monitor the accuracy of routing decisions and adjust patterns based on retry rates and user feedback.
+```text
+Route(model='gemini-3.5-flash-lite', score=0.25, reason='low:(翻訳|translat,out<200')
+Route(model='gemini-4-argon', score=0.75, reason='high:(分析|比較|analy,ctx>50k')
+```
 
-## Async Batch Pipeline — Breaking Through the Throughput Ceiling
+The second call lands exactly on the 0.75 threshold and goes to Argon. "Exactly on the line" is the trap: add or remove one signal and the request can end up in any of the three lanes. In the old version I typed the sample output by hand and published one that didn't match the code. Now I always run the example and paste the result, and I log the reason string so I can trace later why a request went where it did.
 
-The Gemini API has rate limits: 15 RPM for Tier 1, 2,000 RPM for Tier 2. Sequential requests in a simple loop max out at 900 requests per hour on Tier 1.
+Once routing is live, count two things every week: the share of Lite/Flash requests that had to be redone, and the share of Argon requests where Flash would have produced the same result. If the first is high, lower the threshold. If the second is high, raise it.
 
-Combining async processing with adaptive rate control pushes throughput right up to the rate limit ceiling:
+## Flow Control — Read 429 as "Slow Down," Not "Stop"
+
+Rate limits apply per project, and the ceiling depends on your billing tier and the model. The specific RPM numbers in the old version had gone stale, so I removed them; the AI Studio rate-limit screen is the reliable place to see yours.
+
+The old `AdaptiveRateLimiter` had two defects: a 429 retry skipped the limiter on the way back in, and a request that hit 429 three times in a row was left as `None` with no error.
 
 ```python
-import asyncio
-import time
+# limiter.py — slow down on 429, recover gradually on success
+import asyncio, time
 from collections import deque
 from google import genai
-from google.genai import types
+from google.genai import errors
+from models import LITE
 
-client = genai.Client(api_key="YOUR_API_KEY")
+client = genai.Client()
 
-class AdaptiveRateLimiter:
-    """Rate limiter that auto-adjusts based on 429 responses"""
-
-    def __init__(self, initial_rpm: int = 1800):
-        self.rpm = initial_rpm
-        self.min_interval = 60.0 / initial_rpm
-        self._timestamps: deque[float] = deque()
+class AdaptiveLimiter:
+    def __init__(self, rpm: int, floor: int = 5):
+        self.ceiling, self.rpm, self.floor = rpm, rpm, floor
+        self._t: deque[float] = deque()
         self._lock = asyncio.Lock()
-        self._consecutive_429 = 0
 
     async def acquire(self):
-        async with self._lock:
-            now = time.monotonic()
-
-            # Remove timestamps older than 1 minute
-            while self._timestamps and now - self._timestamps[0] > 60:
-                self._timestamps.popleft()
-
-            # Check if within rate limit
-            if len(self._timestamps) >= self.rpm:
-                wait = 60.0 - (now - self._timestamps[0]) + 0.1
-                await asyncio.sleep(wait)
-
-            self._timestamps.append(time.monotonic())
+        while True:
+            async with self._lock:
+                now = time.monotonic()
+                while self._t and now - self._t[0] > 60:
+                    self._t.popleft()
+                if len(self._t) < self.rpm:
+                    self._t.append(now)
+                    return
+                wait = 60 - (now - self._t[0]) + 0.05
+            await asyncio.sleep(wait)          # release the lock before sleeping
 
     def on_429(self):
-        """Reduce rate on 429 error"""
-        self._consecutive_429 += 1
-        reduction = min(0.5, 0.1 * self._consecutive_429)  # max 50% reduction
-        self.rpm = max(10, int(self.rpm * (1 - reduction)))
-        self.min_interval = 60.0 / self.rpm
-        print(f"⚠ Rate reduced to {self.rpm} RPM (429 count: {self._consecutive_429})")
+        self.rpm = max(self.floor, int(self.rpm * 0.7))
 
     def on_success(self):
-        """Gradually recover rate on success"""
-        if self._consecutive_429 > 0:
-            self._consecutive_429 = max(0, self._consecutive_429 - 1)
-            self.rpm = min(1800, int(self.rpm * 1.05))
-            self.min_interval = 60.0 / self.rpm
+        self.rpm = min(self.ceiling, self.rpm + 1)
 
-async def batch_generate(
-    prompts: list[str],
-    model: str = "gemini-2.5-flash",
-    concurrency: int = 10,
-    rate_limiter: AdaptiveRateLimiter | None = None,
-) -> list[str]:
-    """Batch generation with adaptive rate control"""
-    if rate_limiter is None:
-        rate_limiter = AdaptiveRateLimiter()
+async def run_batch(prompts: list[str], limiter: AdaptiveLimiter, model: str = LITE, concurrency: int = 8):
+    sem = asyncio.Semaphore(concurrency)
+    results: list[dict] = [{} for _ in prompts]
 
-    semaphore = asyncio.Semaphore(concurrency)
-    results: list[str | None] = [None] * len(prompts)
-
-    async def process_one(index: int, prompt: str):
-        async with semaphore:
-            await rate_limiter.acquire()
-            for attempt in range(3):
+    async def one(i: int, p: str):
+        async with sem:
+            for attempt in range(4):
+                await limiter.acquire()            # go back through the limiter on every retry
                 try:
-                    response = await client.aio.models.generate_content(
-                        model=model,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(
-                            temperature=0.7,
-                            max_output_tokens=1024,
-                        ),
-                    )
-                    rate_limiter.on_success()
-                    results[index] = response.text
+                    r = await client.aio.models.generate_content(model=model, contents=p)
+                    limiter.on_success()
+                    results[i] = {"ok": True, "text": r.text, "served": r.model_version}
                     return
-                except Exception as e:
-                    error_str = str(e)
-                    if "429" in error_str or "RESOURCE_EXHAUSTED" in error_str:
-                        rate_limiter.on_429()
-                        await asyncio.sleep(2 ** attempt * 2)
-                    else:
-                        if attempt == 2:
-                            results[index] = f"ERROR: {e}"
-                            return
-                        await asyncio.sleep(2 ** attempt)
+                except errors.APIError as e:
+                    if e.code == 429:
+                        limiter.on_429()
+                    elif e.code not in (500, 503, 504):
+                        results[i] = {"ok": False, "error": f"{e.code} {e.message}"}
+                        return
+                    await asyncio.sleep(2 ** attempt)
+            results[i] = {"ok": False, "error": "retries exhausted"}   # never leave it silently empty
 
-    tasks = [process_one(i, p) for i, p in enumerate(prompts)]
-    await asyncio.gather(*tasks)
+    await asyncio.gather(*(one(i, p) for i, p in enumerate(prompts)))
     return results
-
-# Usage: Batch-generate 1000 product descriptions
-# prompts = [f"Write a compelling 50-word description for: {name}" for name in product_names]
-# results = await batch_generate(prompts, concurrency=15)
-# Expected processing time: ~30 seconds on Tier 2 (2000 RPM)
 ```
 
-The critical insight is treating 429 errors as **feedback signals** rather than failures. By dynamically adjusting the rate, you maximize throughput up to the API's actual capacity while minimizing request losses from errors.
+Every result is either a success or a failure with a reason, because I once miscounted `None` rows in a morning tally. If your overnight volume is large, it's usually better to stop making synchronous calls altogether and move to the Batch API — half the price, and 429s stop being your problem.
 
-## Thinking Budget Optimization — The Hidden Cost of Reasoning
+## Thinking Depth — On 3.8 Flash, Use thinking_level
 
-With reasoning models like Gemini 2.5 Pro and 3 Pro, the "thinking" process itself consumes tokens. Without proper Thinking Budget settings, even simple tasks burn through large amounts of reasoning tokens, unnecessarily inflating both cost and latency.
+The old version passed `thinking_budget` to `gemini-2.5-pro` and read `usage_metadata.thinking_tokens`. Neither applies now. The official 3.8 Flash migration checklist says to replace `thinking_budget` with the string-valued `thinking_level`, and to drop `temperature`, `top_p`, and `top_k` from the generation config (from 3.6 Flash onward, setting them doesn't change the result). Thought tokens are reported as `thoughts_token_count`.
 
 ```python
+# thinking.py — pick thinking depth per task and record what it used
 from google import genai
 from google.genai import types
+from models import FLASH
 
-client = genai.Client(api_key="YOUR_API_KEY")
+client = genai.Client()
 
-async def generate_with_thinking_budget(
-    prompt: str,
-    task_type: str = "general",
-) -> str:
-    """Optimize Thinking Budget based on task type"""
+LEVEL = {"classify": "minimal", "summarize": "low", "code": "medium", "analysis": "high"}
 
-    budget_map = {
-        "simple_qa": 256,       # Simple questions: minimal reasoning
-        "translation": 512,     # Translation: light reasoning
-        "summarization": 1024,  # Summarization: moderate reasoning
-        "coding": 4096,         # Coding: substantial reasoning
-        "analysis": 8192,       # Analysis: deep reasoning
-        "math": 16384,          # Math/proofs: maximum reasoning
-        "general": 2048,        # Default
-    }
-
-    budget = budget_map.get(task_type, budget_map["general"])
-
-    response = await client.aio.models.generate_content(
-        model="gemini-2.5-pro",
+def generate(prompt: str, task: str) -> tuple[str, dict]:
+    r = client.models.generate_content(
+        model=FLASH,
         contents=prompt,
         config=types.GenerateContentConfig(
-            thinking_config=types.ThinkingConfig(
-                thinking_budget=budget,
-            ),
-            temperature=0.7,
+            thinking_config=types.ThinkingConfig(thinking_level=LEVEL.get(task, "low")),
+            max_output_tokens=4096,   # leave room so thinking doesn't eat the answer
         ),
     )
-
-    # Log actual thinking token usage
-    if hasattr(response, "usage_metadata"):
-        meta = response.usage_metadata
-        thinking_tokens = getattr(meta, "thinking_tokens", "N/A")
-        print(f"💭 Thinking tokens used: {thinking_tokens} / budget: {budget}")
-
-    return response.text
-
-# Usage: Cost varies dramatically based on task type
-# Simple question (256 reasoning tokens) → ~$0.001
-# answer = await generate_with_thinking_budget("What is a list comprehension in Python?", "simple_qa")
-
-# Mathematical proof (16384 reasoning tokens) → ~$0.05
-# proof = await generate_with_thinking_budget("Prove Fermat's Little Theorem", "math")
+    u = r.usage_metadata
+    return r.text, {
+        "task": task, "served": r.model_version,
+        "in": u.prompt_token_count, "out": u.candidates_token_count,
+        "thoughts": getattr(u, "thoughts_token_count", 0) or 0,
+    }
 ```
 
-Setting Thinking Budget to `0` activates no-reasoning mode (equivalent to `thinking_mode: off`), but this significantly impacts quality. In benchmarks, disabling reasoning for coding tasks reduced accuracy by approximately 30%. Finding the right budget for each task type is the key to balancing cost and quality.
+Thought tokens are billed at the output rate. If a task's `thoughts` keeps exceeding `out`, there's room to drop its `thinking_level` one step and compare quality. Conversely, when the answer is cut off and `finish_reason` is `MAX_TOKENS`, thinking used up the output ceiling.
 
-## Production Monitoring — Visualizing All Three Axes for Continuous Improvement
+## Monitoring — All Three Axes on One Line
 
-Optimization isn't a one-time effort. As traffic patterns change, models get updated, and new features launch, you need continuous tuning. Monitor these metrics constantly:
+Every function above returns `requested`, `served`, and token counts. Collect them in one place and read one line each morning.
 
 ```python
-import time
+# monitor.py — one record per request, plus a daily summary
 import json
-from dataclasses import dataclass, field, asdict
-from collections import defaultdict
+from collections import Counter
+from dataclasses import dataclass, asdict
+from datetime import date
+from models import price_on
 
 @dataclass
-class RequestMetrics:
-    model: str = ""
-    tier: str = "standard"
-    ttft_ms: float = 0
-    total_ms: float = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    thinking_tokens: int = 0
-    cached_tokens: int = 0
-    status: str = "success"
-    estimated_cost_usd: float = 0
+class Rec:
+    requested: str
+    served: str
+    tier: str
+    ttft_ms: float
+    total_ms: float
+    in_tokens: int
+    cached_tokens: int
+    out_tokens: int
+    thought_tokens: int
+    ok: bool
 
-class PerformanceMonitor:
-    """Collect and analyze triple-axis metrics"""
+TIER_MULT = {"standard": 1.0, "flex": 0.5, "batch": 0.5}   # add priority after checking Pricing
 
-    # Pricing as of April 2026 (per 1M tokens, USD)
-    PRICING = {
-        "gemini-2.5-flash": {"input": 0.15, "output": 0.60, "cached": 0.0375, "thinking": 0.15},
-        "gemini-2.5-pro": {"input": 1.25, "output": 10.00, "cached": 0.3125, "thinking": 1.25},
+def cost(r: Rec, day: date) -> float | None:
+    if r.tier not in TIER_MULT:
+        return None                      # never compute with a multiplier you don't know
+    inp, out = price_on(r.served, day)  # you're billed at the model that answered
+    billable_in = r.in_tokens - r.cached_tokens
+    return (billable_in * inp + (r.out_tokens + r.thought_tokens) * out) / 1e6 * TIER_MULT[r.tier]
+
+def summary(recs: list[Rec], day: date) -> dict:
+    ok = [r for r in recs if r.ok]
+    ttfts = sorted(r.ttft_ms for r in ok)
+    p95 = ttfts[min(len(ttfts) - 1, int(len(ttfts) * 0.95))] if ttfts else None
+    costs = [c for c in (cost(r, day) for r in recs) if c is not None]
+    return {
+        "requests": len(recs),
+        "error_rate": round(1 - len(ok) / len(recs), 4) if recs else None,
+        "p95_ttft_ms": p95,
+        "cost_usd": round(sum(costs), 4),
+        "uncosted": len(recs) - len(costs),
+        "served": dict(Counter(r.served for r in recs)),          # the old version never counted
+        "rerouted": sum(r.requested != r.served for r in recs),
+        "cache_hit_tokens": sum(r.cached_tokens for r in recs),
     }
 
-    def __init__(self):
-        self.metrics: list[RequestMetrics] = []
-
-    def record(self, m: RequestMetrics):
-        m.estimated_cost_usd = self._calc_cost(m)
-        self.metrics.append(m)
-
-    def _calc_cost(self, m: RequestMetrics) -> float:
-        prices = self.PRICING.get(m.model, self.PRICING["gemini-2.5-flash"])
-        tier_mult = {"standard": 1.0, "flex": 0.5, "priority": 1.875}.get(m.tier, 1.0)
-
-        normal_input = m.input_tokens - m.cached_tokens
-        cost = (
-            (normal_input / 1_000_000) * prices["input"] * tier_mult
-            + (m.cached_tokens / 1_000_000) * prices["cached"] * tier_mult
-            + (m.output_tokens / 1_000_000) * prices["output"] * tier_mult
-            + (m.thinking_tokens / 1_000_000) * prices["thinking"] * tier_mult
-        )
-        return round(cost, 6)
-
-    def summary(self, last_n: int = 100) -> dict:
-        recent = self.metrics[-last_n:]
-        if not recent:
-            return {}
-
-        successful = [m for m in recent if m.status == "success"]
-        return {
-            "total_requests": len(recent),
-            "success_rate": f"{len(successful)/len(recent)*100:.1f}%",
-            "avg_ttft_ms": f"{sum(m.ttft_ms for m in successful)/max(len(successful),1):.0f}",
-            "p95_ttft_ms": f"{sorted(m.ttft_ms for m in successful)[int(len(successful)*0.95)]:.0f}" if successful else "N/A",
-            "avg_total_ms": f"{sum(m.total_ms for m in successful)/max(len(successful),1):.0f}",
-            "total_cost_usd": f"${sum(m.estimated_cost_usd for m in recent):.4f}",
-            "model_distribution": dict(
-                defaultdict(int, {m.model: 1 for m in recent})
-            ),
-        }
-
-    def export_jsonl(self, filepath: str):
-        with open(filepath, "w") as f:
-            for m in self.metrics:
-                f.write(json.dumps(asdict(m)) + "\n")
-
-# Usage
-# monitor = PerformanceMonitor()
-# metrics = RequestMetrics(model="gemini-2.5-flash", ttft_ms=380, ...)
-# monitor.record(metrics)
-# print(monitor.summary())
+def append_jsonl(path: str, r: Rec):
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(asdict(r), ensure_ascii=False) + "\n")
 ```
 
-## Production Insights You Won't Find in the Official Docs
+The old `model_distribution` assigned 1 to every model instead of counting, which is why it's a `Counter` now. A non-zero `uncosted` means a model missing from the price table or a tier with an unknown multiplier slipped in. That field exists so I never fill an estimate with made-up numbers.
 
-These are the non-obvious lessons from running the Gemini API in production. The gap between theoretical tuning and real production almost always comes down to small mismatched assumptions like these.
+## Triage: From Symptom to Cause
 
-### 1. Evaluate Latency by P95 and P99, Not Mean
+<table>
+  <thead>
+    <tr><th>Symptom</th><th>Likely cause</th><th>How to check</th><th>Fix</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Output style and the bill changed on 12/1</td><td>Automatic reroute of 2.5 models</td><td>Count rows where <code>requested</code> ≠ <code>served</code></td><td>Update the model constants and re-baseline</td></tr>
+    <tr><td>Same text appears twice</td><td>Restarting a stream that already delivered output</td><td>Log delivered length right before a retry</td><td>Never resend after delivery; raise <code>StreamCut</code></td></tr>
+    <tr><td><code>cached_content_token_count</code> stays 0</td><td>Below the minimum, or calling a different model</td><td>Compare <code>count_tokens</code> and <code>served</code></td><td>Consolidate the fixed prefix above 4,096, or drop the cache</td></tr>
+    <tr><td>Cache creation fails after moving to Argon</td><td><code>gemini-4-argon</code> doesn't support explicit caching</td><td>Is the error raised by <code>caches.create</code>?</td><td>Let implicit caching handle Argon; keep explicit caches on Flash</td></tr>
+    <tr><td>Output still varies with low <code>temperature</code></td><td>From 3.6 Flash on, the setting has no effect</td><td>Change the value and see if behavior moves</td><td>Constrain output with a JSON schema; remove the setting</td></tr>
+    <tr><td>More failures after switching to Flex</td><td>Still using the short chat timeout</td><td>Are the failures timeouts?</td><td>Give Flex its own timeout, or move to Batch</td></tr>
+    <tr><td>Answer cut off with <code>MAX_TOKENS</code></td><td>Thinking consumed the output ceiling</td><td>Check <code>thoughts_token_count</code></td><td>Lower <code>thinking_level</code> or raise <code>max_output_tokens</code></td></tr>
+  </tbody>
+</table>
 
-Official latency numbers in the Gemini docs are almost all means or medians. But on the AdMob-driven wallpaper apps, a 600ms average with P99 above 4 seconds still results in App Store reviews saying "slow" or "freezes" — and a star rating drop. I record `numpy.percentile(latencies, [50, 95, 99])` daily and flag any day where P99 exceeds 6× the median as anomalous. Even on Gemini Flash, roughly 1 in 10,000 requests takes close to 10 seconds. For those, streaming plus a client-side 8-second timeout produces more stable perceived quality than waiting it out.
+## Common Misconceptions
 
-### 2. The Context Caching Break-Even Is "Storage Time × Call Frequency," Not Character Count
+**"A faster model lowers total cost."** The unit price drops, but if redos go up, so does the bill. Routing can only be judged together with the redo rate.
 
-The docs imply Context Caching wins on long contexts. In practice, what actually wins is "how often does this cached object get hit while it's stored." Suppose one workload calls the same system prompt 300 times a day while another calls it only 20 times. For the 300-call sites, fixing TTL at 1 hour to maximize cache hits is the cheapest option. For the 20-call sites, dropping TTL to 5 minutes — caching only during genuine bursts — comes out cheaper overall. Computing `cached_tokens_per_hour ÷ 12,000` daily for break-even and dynamically switching TTL shifts monthly spend by $30 to $50.
+**"Temperature 0 makes answers consistent."** From 3.6 Flash onward, the official migration guide deprecates `temperature`, and changing it doesn't change results. If you need consistency, fix the output shape with a schema, and if needed, run it twice and diff.
 
-### 3. Use Flex Inference in an Overnight + Morning-Read Workflow
+**"Caching pays off for longer documents."** Length doesn't decide it; how many times you call it while it's stored does. A long document you call a few times a day only piles up storage charges.
 
-The docs list Flex as "up to 15 minutes." In my testing, requests submitted between 02:00–05:00 JST complete within 3 minutes 95% of the time. I route overnight batches such as AdMob revenue rollups through Flex in that window. This single change cut inference cost by **roughly 40%** compared to Standard inference. I never use Flex for user-facing flows, because daytime Flex requests can stretch to 8–12 minutes.
+## Where to Start
 
-### 4. Route by "Expected Output Length," Not "Task Complexity"
+The order I actually followed was measurement → the streaming fix → output limits → routing → caching and pricing tiers. For the first week, install only `monitor.py` and collect data. Next, fix duplicate streaming and set `max_output_tokens` to the length you really need. I added routing and caching only after the records showed which tasks made up which share of the bill.
 
-My first model router scored task complexity and routed Pro vs. Flash on that score. Retry rate hit 8%. After several iterations I switched to routing purely on the `max_output_tokens` estimate, and the retry rate dropped to 1.2%. Tasks with under 200 output tokens (tag extraction, classification, summarization) go to Flash; tasks above 800 (article generation, code review) go to Pro. Estimating output length has lower variance than estimating complexity, so it gives me both lower cost and steadier quality.
+Early on, I tried too hard to ship caching and routing in the same week. I couldn't tell which one had helped, and it took two weeks of removing one and re-checking to find out. My rule now: **change one variable at a time, and judge it on a week of records.**
 
-### 5. Put "Cost × Error Rate × Perceived Speed" on a Single Dashboard
+## The Next Thing You'll Hit
 
-When I split the three axes across separate dashboards, my improvement decisions slowed down. After building one dashboard that fuses Cloudflare Workers Analytics with Gemini API usage logs and pipes a combined `P95 TTFT × monthly cost × 5xx error rate` score into Slack every morning at 07:00, my sense of which bottleneck to tackle next sharpened roughly threefold. The score is a weighted sum like `(2000 - p95_ms) × 0.4 + (50 - monthly_cost_usd/10) × 0.4 + (5 - error_rate_pct) × 4`, retuned monthly to match my own gut sense of priority.
+Right after you set this up, the most likely snag is handling rows whose `served` changed with the December 1 reroute. I covered logging requested and served models side by side, and catching the day they diverge, in the [requested-vs-served logging article](/articles/gemini-updates/gemini-flash-auto-routing-requested-vs-served-model-log). If you move heavy work to Argon, search your code first for explicit caching, `temperature`, small output limits, and short timeouts — the steps are in the [pre-migration scan for gemini-4-argon](/articles/gemini-api/gemini-4-argon-migration-preflight-scan-four-removals). If you need to rethink the 429 ceiling itself, see the [rate limiting and quota management guide](/articles/gemini-api/gemini-api-rate-limiting-quota-management-production-guide).
 
-## Common Pitfalls and How to Fix Them
-
-### Pitfall 1: TTFT Is Fast with Streaming but Total Response Time Is Slow
-
-Cause: `max_output_tokens` is set too high. Models tend to generate tokens up near the specified limit. For tasks expecting short answers, setting `max_output_tokens: 256` can make responses 3–5x faster.
-
-### Pitfall 2: Context Caching Didn't Reduce Costs
-
-Cause: The cache TTL is too short, or request frequency hasn't reached the break-even point. At fewer than 9 requests per hour, cache storage costs exceed savings. Profile your actual usage frequency first, and only cache contexts that exceed the break-even threshold.
-
-### Pitfall 3: Flex Inference Responses Are Too Slow and Time Out
-
-Cause: Flex inference latency ranges from 1 to 15 minutes. Short timeouts (like 30 seconds) cause frequent failures. When using Flex, set client timeouts to at least 15 minutes and process requests as background jobs. Never use Flex when a user is actively waiting on screen.
-
-### Pitfall 4: Model Routing Causes Inconsistent Quality
-
-Cause: Routing accuracy is too low, sending Pro-level tasks to Flash. The fix is to log routing decisions and track user satisfaction (retry rates, feedback scores) for Flash-handled requests. If retry rates exceed 5% for any routing pattern, adjust thresholds to route those patterns to Pro instead.
-
-### Pitfall 5: Async Batch Processing Triggers Massive 429 Errors
-
-Cause: Concurrency is set too high relative to the tier's rate limit. For Tier 1 (15 RPM), keep concurrency at 2–3. For Tier 2 (2,000 RPM), stay at 20–30. Use the `AdaptiveRateLimiter` pattern described above to dynamically adjust based on 429 feedback.
-
-## Integrated Architecture — Combining All Three Optimization Axes
-
-Bringing together all the individual techniques, here's what the unified architecture looks like. The key is that each optimization layer operates independently while producing compounding benefits when combined:
-
-1. **Entry layer**: Model router assesses task complexity and selects Flash/Pro
-2. **Cost layer**: Context Caching manager caches repeated contexts
-3. **Speed layer**: User-facing requests use streaming + Standard/Priority; batch goes to Flex
-4. **Control layer**: AdaptiveRateLimiter maximizes throughput
-5. **Monitoring layer**: PerformanceMonitor continuously records triple-axis metrics
-
-With this architecture in production, I achieved the following improvements:
-
-- Latency (P95 TTFT): 1.8s → 0.6s (67% reduction)
-- Monthly cost: $420 → $180 (57% reduction)
-- Throughput: 500 req/h → 1,800 req/h (3.6x improvement)
-
-The secret is not implementing everything at once. **Start with monitoring, then apply optimizations one at a time based on data.** Measure first, then tackle the highest-impact bottleneck. That's the fundamental principle of production performance tuning.
-
-## Diving Deeper into Individual Techniques
-
-This article covered the integrated triple optimization strategy, but each technique has deeper implementation patterns worth exploring. For individual deep dives:
-
-- [Gemini API Context Caching Guide](/articles/gemini-api/gemini-api-context-caching-cost-optimization) — Step-by-step implementation and cost calculation for Context Caching
-- [Gemini API Rate Limiting and Quota Management](/articles/gemini-api/gemini-api-rate-limiting-quota-management-production-guide) — Comprehensive rate limit mechanics and quota management patterns
-
-## A Framework for Prioritizing Optimizations
-
-With so many optimization techniques available, knowing where to start matters more than knowing all the techniques. Here is a practical prioritization framework based on production experience:
-
-**Phase 1 — Measure (Week 1)**: Deploy the `PerformanceMonitor` class from this article. Collect at least 7 days of baseline data covering TTFT, total latency, token usage, cost per request, error rates, and model distribution.
-
-**Phase 2 — Quick Wins (Week 2)**: Start with streaming if you are not using it yet. This single change typically reduces perceived latency by 60-70% with minimal code changes. Next, audit your `max_output_tokens` settings. Most applications set this too high. Reducing it to match actual output lengths is often the single biggest throughput improvement.
-
-**Phase 3 — Model Routing (Week 3)**: Implement the `ModelRouter`. In most workloads, 60-80% of requests can be handled by Flash, which costs 8x less than Pro per input token. Even a simple keyword-based router delivers meaningful savings.
-
-**Phase 4 — Advanced Techniques (Week 4+)**: Once the basics are in place, evaluate Context Caching for high-frequency repeated contexts, Flex inference for batch workloads, and Thinking Budget tuning for reasoning models. Each of these requires careful break-even analysis before deployment.
-
-**The cardinal rule**: never optimize what you have not measured. Every technique in this article can backfire if applied without understanding your actual usage patterns. The monitoring layer is not optional — it is the foundation everything else builds on.
-
-## Your Next Step
-
-Start by running this article's profiling code in your own environment to establish baseline measurements for your current latency, cost, and throughput. Once you have the numbers, which technique to apply first becomes obvious.
+If you can, run `profile.py` once today and save one line confirming that `requested` and `served` match. On the morning of December 1, that line becomes your point of comparison.
