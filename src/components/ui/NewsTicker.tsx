@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "CLI 0.71.1 — Gemini CLI は週末の新版なし。安定版 v0.71.1、プレビュー v0.72.0-preview.0 のままです",
-    "GENIE 4 — 11/19 に Genie 4 が Interactions API で一般提供になりました（有料枠のみ）",
-    "2.5 ROUTE — 明日 12/1 から 2.5 系の呼び出しは新しいモデルへ自動で振り替わります。残り1日です",
-    "PRO LIMIT — Google AI Pro で週の上限が想定より早く尽きる、という報告が出ています",
-    "PLANS — 無料版と有料版で何が変わるかを確かめたい方が増えています",
-    "NPM 12 — npm 12 で Gemini CLI の npm ci が止まる報告があります。導入前に npm の版を確認を",
+    "2.5 ROUTE — 本日 12/1 から、gemini-2.5-pro と 2.5-flash の呼び出しは新しいモデルへ自動で振り替わります",
+    "CLI 0.71.1 — Gemini CLI の安定版は v0.71.1。11/30 に 0.73 系の nightly が出ています",
+    "INTRO END — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終了します。残り30日です",
+    "VERTEX — Gemini CLI を Vertex AI の認証でも使いたい、という声が出ています",
+    "NEON — 11/18 に Gemini 4 Neon が一般提供になりました（有料枠のみ）",
+    "IMAGE TEXT — 画像の中に書かれた文字で答えが変わることがある、という検証が出ています",
   ],
   en: [
-    "CLI 0.71.1 — No new Gemini CLI release over the weekend. Stable v0.71.1, preview v0.72.0-preview.0",
-    "GENIE 4 — Genie 4 became generally available on the Interactions API on 11/19 (paid tier only)",
-    "2.5 ROUTE — Starting tomorrow, 12/1, calls to Gemini 2.5 models are rerouted automatically. One day left",
-    "PRO LIMIT — Some Google AI Pro users report hitting the weekly limit far sooner than expected",
-    "PLANS — More readers want to know what actually changes between the free and paid plans",
-    "NPM 12 — npm ci for Gemini CLI fails on npm 12 for some users. Check your npm version first",
+    "2.5 ROUTE — From today, 12/1, calls to gemini-2.5-pro and 2.5-flash are rerouted to newer models automatically",
+    "CLI 0.71.1 — Gemini CLI stable is still v0.71.1, with a 0.73 nightly published on 11/30",
+    "INTRO END — Introductory pricing for 3.8, 3.7 and 3.6 Flash ends on 12/31. 30 days left",
+    "VERTEX — Developers are asking how to run Gemini CLI with Vertex AI credentials",
+    "NEON — Gemini 4 Neon became generally available on 11/18 (paid tier only)",
+    "IMAGE TEXT — A new test shows text inside an image can sway Gemini's answer",
   ]
 };
 
