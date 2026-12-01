@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "2.5 ROUTE — 本日 12/1 から、gemini-2.5-pro と 2.5-flash の呼び出しは新しいモデルへ自動で振り替わります",
-    "CLI 0.71.1 — Gemini CLI の安定版は v0.71.1。11/30 に 0.73 系の nightly が出ています",
-    "INTRO END — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終了します。残り30日です",
-    "VERTEX — Gemini CLI を Vertex AI の認証でも使いたい、という声が出ています",
-    "NEON — 11/18 に Gemini 4 Neon が一般提供になりました（有料枠のみ）",
-    "IMAGE TEXT — 画像の中に書かれた文字で答えが変わることがある、という検証が出ています",
+    "2.5 ROUTE — 12/1 から gemini-2.5-pro は 3.8 Flash、gemini-2.5-flash は 3.5 Flash-Lite に自動で振り分けられ、料金も移行先の単価です",
+    "CARBON — Gemini 4 Carbon・Argon の導入価格が終了。標準は入力 $4.00・出力 $20.00（各 1M トークン）です",
+    "OMNI 1.1 — gemini-omni-1.1-flash は 12/3 から 1.2 Flash へ自動ルーティング。残り1日です",
+    "COMPRESS — Gemini CLI の自動圧縮を繰り返しても文脈がほとんど減らない、という報告が出ています",
+    "FALLBACK — モデル変更や混雑に備えるなら、再試行の回数と切替先を先に決めておくと慌てません",
+    "LONG DOC — 長い資料を読ませるときは、目的と読む範囲を最初に伝えると要約の取りこぼしが減ります",
   ],
   en: [
-    "2.5 ROUTE — From today, 12/1, calls to gemini-2.5-pro and 2.5-flash are rerouted to newer models automatically",
-    "CLI 0.71.1 — Gemini CLI stable is still v0.71.1, with a 0.73 nightly published on 11/30",
-    "INTRO END — Introductory pricing for 3.8, 3.7 and 3.6 Flash ends on 12/31. 30 days left",
-    "VERTEX — Developers are asking how to run Gemini CLI with Vertex AI credentials",
-    "NEON — Gemini 4 Neon became generally available on 11/18 (paid tier only)",
-    "IMAGE TEXT — A new test shows text inside an image can sway Gemini's answer",
+    "2.5 ROUTE — Since 12/1, gemini-2.5-pro routes to 3.8 Flash and gemini-2.5-flash to 3.5 Flash-Lite, billed at the new model's rates",
+    "CARBON — Intro pricing for Gemini 4 Carbon and Argon has ended. Standard rates: $4.00 input, $20.00 output per 1M tokens",
+    "OMNI 1.1 — gemini-omni-1.1-flash starts routing to 1.2 Flash on 12/3, one day from now",
+    "COMPRESS — Some Gemini CLI users report auto-compression that barely shrinks the context, round after round",
+    "FALLBACK — Planning for model changes or traffic spikes? Decide your retry count and fallback model up front",
+    "LONG DOC — Feeding Gemini a long document? State your goal and the part to read first, and fewer details get dropped",
   ]
 };
 
