@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "2.5 ROUTE — 12/1 から gemini-2.5-pro は 3.8 Flash、gemini-2.5-flash は 3.5 Flash-Lite に自動で振り分けられ、料金も移行先の単価です",
-    "CARBON — Gemini 4 Carbon・Argon の導入価格が終了。標準は入力 $4.00・出力 $20.00（各 1M トークン）です",
-    "OMNI 1.1 — gemini-omni-1.1-flash は 12/3 から 1.2 Flash へ自動ルーティング。残り1日です",
-    "COMPRESS — Gemini CLI の自動圧縮を繰り返しても文脈がほとんど減らない、という報告が出ています",
-    "FALLBACK — モデル変更や混雑に備えるなら、再試行の回数と切替先を先に決めておくと慌てません",
-    "LONG DOC — 長い資料を読ませるときは、目的と読む範囲を最初に伝えると要約の取りこぼしが減ります",
+    "4 LIVE — 12/2 に Gemini 4 Live を提供。thinking_level を省くと最初の音声まで 3.8 Live の3倍超速くなります",
+    "CLI 0.72 — Gemini CLI の安定版が v0.72.0 に。最後に使ったセッションから再開するよう修正されました",
+    "OMNI 1.2 — 本日 12/3 から gemini-omni-1.1-flash への呼び出しは 1.2 Flash に自動で振り分けられます",
+    "ACP — エディタから Gemini CLI を使うと残り枠が表示されない、という報告が出ています",
+    "SPEND CAP — 支出上限を設けても請求がどこまで止まるのか、設定の注意点を整理する記事が出ています",
+    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終了。残り28日です",
   ],
   en: [
-    "2.5 ROUTE — Since 12/1, gemini-2.5-pro routes to 3.8 Flash and gemini-2.5-flash to 3.5 Flash-Lite, billed at the new model's rates",
-    "CARBON — Intro pricing for Gemini 4 Carbon and Argon has ended. Standard rates: $4.00 input, $20.00 output per 1M tokens",
-    "OMNI 1.1 — gemini-omni-1.1-flash starts routing to 1.2 Flash on 12/3, one day from now",
-    "COMPRESS — Some Gemini CLI users report auto-compression that barely shrinks the context, round after round",
-    "FALLBACK — Planning for model changes or traffic spikes? Decide your retry count and fallback model up front",
-    "LONG DOC — Feeding Gemini a long document? State your goal and the part to read first, and fewer details get dropped",
+    "4 LIVE — Gemini 4 Live arrived on 12/2. Skip thinking_level and first audio comes over 3x faster than 3.8 Live",
+    "CLI 0.72 — Gemini CLI v0.72.0 is now stable, and resume picks your most recently active session",
+    "OMNI 1.2 — From today (12/3), calls to gemini-omni-1.1-flash are routed to 1.2 Flash",
+    "ACP — Using Gemini CLI from an editor over ACP? Some users report the remaining quota never shows up",
+    "SPEND CAP — A new write-up covers where a Gemini API spend cap does and doesn't stop charges",
+    "PRICE — Launch pricing for 3.8, 3.7 and 3.6 Flash ends on 12/31, 28 days from now",
   ]
 };
 
