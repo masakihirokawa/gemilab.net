@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "4 LIVE — 12/2 に Gemini 4 Live を提供。thinking_level を省くと最初の音声まで 3.8 Live の3倍超速くなります",
-    "CLI 0.72 — Gemini CLI の安定版が v0.72.0 に。最後に使ったセッションから再開するよう修正されました",
-    "OMNI 1.2 — 本日 12/3 から gemini-omni-1.1-flash への呼び出しは 1.2 Flash に自動で振り分けられます",
-    "ACP — エディタから Gemini CLI を使うと残り枠が表示されない、という報告が出ています",
-    "SPEND CAP — 支出上限を設けても請求がどこまで止まるのか、設定の注意点を整理する記事が出ています",
-    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終了。残り28日です",
+    "SYS INPUT — 12/3、Interactions API に system_input ステップ（プレビュー）。会話の途中で指示やツールを変えても、プロンプトキャッシュが残ります",
+    "4 LIVE — 12/2 提供の Gemini 4 Live は、thinking_level を省くと最初の音声まで 3.8 Live の3倍超速くなります",
+    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終了。残り27日です",
+    "SIGNOUT — Gemini CLI で /auth signout しても、保存した API キーが消えないという報告が出ています",
+    "HISTORY — Gemini アプリ・AI Studio・API のどこに会話の履歴が残るのか。使い分ける前に一度並べて確かめておくと安心です",
+    "BRIEFING — 毎朝のニュース要約は、Gemini のスケジュール設定したアクションに任せられます。まずは1件から試してみましょう",
   ],
   en: [
-    "4 LIVE — Gemini 4 Live arrived on 12/2. Skip thinking_level and first audio comes over 3x faster than 3.8 Live",
-    "CLI 0.72 — Gemini CLI v0.72.0 is now stable, and resume picks your most recently active session",
-    "OMNI 1.2 — From today (12/3), calls to gemini-omni-1.1-flash are routed to 1.2 Flash",
-    "ACP — Using Gemini CLI from an editor over ACP? Some users report the remaining quota never shows up",
-    "SPEND CAP — A new write-up covers where a Gemini API spend cap does and doesn't stop charges",
-    "PRICE — Launch pricing for 3.8, 3.7 and 3.6 Flash ends on 12/31, 28 days from now",
+    "SYS INPUT — On 12/3 the Interactions API gained system_input steps (preview): change instructions or tools mid-conversation and keep the prompt cache",
+    "4 LIVE — Gemini 4 Live, released 12/2, reaches first audio over 3x faster than 3.8 Live when you leave thinking_level unset",
+    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends on 12/31, 27 days from now",
+    "SIGNOUT — Users report that /auth signout in Gemini CLI leaves a saved API key behind",
+    "HISTORY — Where does your chat history live in the Gemini app, AI Studio and the API? Worth checking before you pick one",
+    "BRIEFING — A daily news digest can run as a Gemini scheduled action. Start with a single one",
   ]
 };
 
