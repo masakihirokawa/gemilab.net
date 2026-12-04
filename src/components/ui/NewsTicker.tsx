@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "SYS INPUT — 12/3、Interactions API に system_input ステップ（プレビュー）。会話の途中で指示やツールを変えても、プロンプトキャッシュが残ります",
-    "4 LIVE — 12/2 提供の Gemini 4 Live は、thinking_level を省くと最初の音声まで 3.8 Live の3倍超速くなります",
-    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終了。残り27日です",
-    "SIGNOUT — Gemini CLI で /auth signout しても、保存した API キーが消えないという報告が出ています",
-    "HISTORY — Gemini アプリ・AI Studio・API のどこに会話の履歴が残るのか。使い分ける前に一度並べて確かめておくと安心です",
-    "BRIEFING — 毎朝のニュース要約は、Gemini のスケジュール設定したアクションに任せられます。まずは1件から試してみましょう",
+    "CACHE — 12/3 の更新で、Interactions API は会話の途中で関数ツールを足し引きしてもプロンプトキャッシュを失わなくなりました",
+    "WEB TIME — Gemini CLI のナイトリー（12/3）で、ウェブ検索に時間制限が付き、中断したときの再試行が止まるようになりました",
+    "PRICE — 3.8 / 3.7 / 3.6 Flash の導入価格は 12/31 で終了。残り26日で、入力・出力とも単価が倍になります",
+    "GEMINI 4 — Gemini 4 を指定したのに前のモデルの振る舞いになる、という報告が出ています。別名と実際のモデル名の確かめ方が問われています",
+    "PROMPT — 最初の依頼文は「目的・材料・出力形式」の3つを書くと、書き直しの回数が減ります",
+    "IMAGE — gemini-2.5-flash-image の終了は 2027/3/15。画像生成を組み込んでいるなら、置き換え先の検証は年明けからで間に合います",
   ],
   en: [
-    "SYS INPUT — On 12/3 the Interactions API gained system_input steps (preview): change instructions or tools mid-conversation and keep the prompt cache",
-    "4 LIVE — Gemini 4 Live, released 12/2, reaches first audio over 3x faster than 3.8 Live when you leave thinking_level unset",
-    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends on 12/31, 27 days from now",
-    "SIGNOUT — Users report that /auth signout in Gemini CLI leaves a saved API key behind",
-    "HISTORY — Where does your chat history live in the Gemini app, AI Studio and the API? Worth checking before you pick one",
-    "BRIEFING — A daily news digest can run as a Gemini scheduled action. Start with a single one",
+    "CACHE — As of 12/3, the Interactions API keeps your prompt cache when you add or remove function tools mid-conversation",
+    "WEB TIME — The 12/3 Gemini CLI nightly puts a time limit on web search and stops retrying once a request is aborted",
+    "PRICE — Introductory pricing for 3.8 / 3.7 / 3.6 Flash ends on 12/31, 26 days away. Input and output rates both double",
+    "GEMINI 4 — Some report Gemini 4 behaving like the previous model even when selected. How to verify the real model behind an alias is the question",
+    "PROMPT — Spell out the goal, the material and the output format in your first prompt, and you'll rewrite far less",
+    "IMAGE — gemini-2.5-flash-image shuts down on 2027/3/15. If image generation is in your app, testing a replacement in January is early enough",
   ]
 };
 
