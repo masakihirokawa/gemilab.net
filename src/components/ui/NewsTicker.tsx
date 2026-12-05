@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "CACHE — 12/3 の更新で、Interactions API は会話の途中で関数ツールを足し引きしてもプロンプトキャッシュを失わなくなりました",
-    "WEB TIME — Gemini CLI のナイトリー（12/3）で、ウェブ検索に時間制限が付き、中断したときの再試行が止まるようになりました",
-    "PRICE — 3.8 / 3.7 / 3.6 Flash の導入価格は 12/31 で終了。残り26日で、入力・出力とも単価が倍になります",
-    "GEMINI 4 — Gemini 4 を指定したのに前のモデルの振る舞いになる、という報告が出ています。別名と実際のモデル名の確かめ方が問われています",
-    "PROMPT — 最初の依頼文は「目的・材料・出力形式」の3つを書くと、書き直しの回数が減ります",
-    "IMAGE — gemini-2.5-flash-image の終了は 2027/3/15。画像生成を組み込んでいるなら、置き換え先の検証は年明けからで間に合います",
+    "LIVE — 12/2 に gemini-4-live と gemini-4-live-translate が公開されました。3.1 Flash Live preview の移行先も gemini-4-live です",
+    "ARGON — gemini-4-argon は 12/15 に停止し、AI Studio でも選べなくなります。残り9日。移行先は gemini-4-carbon",
+    "TELEMETRY — logPrompts を切ってもテレメトリにシステム指示が出ていく、という報告が出ています。送られる範囲の確かめ方が問われています",
+    "TTS — 読み上げの gemini-3.1-flash-tts-preview は 12/18 に止まります。移行先は gemini-3.8-flash-tts です",
+    "MODEL ID — 移行したあとは、指定したモデル ID と応答に返る ID を突き合わせると、切り替え漏れに気づけます",
+    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。年明けからの月額を今のうちに見積もっておくと安心です",
   ],
   en: [
-    "CACHE — As of 12/3, the Interactions API keeps your prompt cache when you add or remove function tools mid-conversation",
-    "WEB TIME — The 12/3 Gemini CLI nightly puts a time limit on web search and stops retrying once a request is aborted",
-    "PRICE — Introductory pricing for 3.8 / 3.7 / 3.6 Flash ends on 12/31, 26 days away. Input and output rates both double",
-    "GEMINI 4 — Some report Gemini 4 behaving like the previous model even when selected. How to verify the real model behind an alias is the question",
-    "PROMPT — Spell out the goal, the material and the output format in your first prompt, and you'll rewrite far less",
-    "IMAGE — gemini-2.5-flash-image shuts down on 2027/3/15. If image generation is in your app, testing a replacement in January is early enough",
+    "LIVE — gemini-4-live and gemini-4-live-translate launched on 12/2. gemini-4-live is now the listed replacement for 3.1 Flash Live preview",
+    "ARGON — gemini-4-argon shuts down on 12/15 and leaves the AI Studio picker the same day. 9 days left. Move to gemini-4-carbon",
+    "TELEMETRY — A report says system instructions still reach telemetry with logPrompts off. People want a way to check what actually leaves",
+    "TTS — gemini-3.1-flash-tts-preview stops on 12/18. The replacement is gemini-3.8-flash-tts",
+    "MODEL ID — After a migration, compare the model ID you asked for with the one in the response to catch anything you missed",
+    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends 12/31. Worth estimating January's bill now",
   ]
 };
 
