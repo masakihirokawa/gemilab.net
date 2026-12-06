@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "LIVE — 12/2 に gemini-4-live と gemini-4-live-translate が公開されました。3.1 Flash Live preview の移行先も gemini-4-live です",
-    "ARGON — gemini-4-argon は 12/15 に停止し、AI Studio でも選べなくなります。残り9日。移行先は gemini-4-carbon",
-    "TELEMETRY — logPrompts を切ってもテレメトリにシステム指示が出ていく、という報告が出ています。送られる範囲の確かめ方が問われています",
-    "TTS — 読み上げの gemini-3.1-flash-tts-preview は 12/18 に止まります。移行先は gemini-3.8-flash-tts です",
-    "MODEL ID — 移行したあとは、指定したモデル ID と応答に返る ID を突き合わせると、切り替え漏れに気づけます",
-    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。年明けからの月額を今のうちに見積もっておくと安心です",
+    "CACHE — 12/4 から Gemini 4 の暗黙キャッシュが SSD に最大12時間残るようになりました。追加の保存料金はかかりません",
+    "SYS INPUT — Interactions API で、会話の途中からシステム指示やツールを差し替えられる system_input が使えます（プレビュー）",
+    "ARGON — gemini-4-argon は 12/15 に停止。残り8日です。AI Studio でも選べなくなるので gemini-4-carbon へ移しましょう",
+    "MCP — gemini mcp add で登録したのに動かない、という報告が出ています。設定に入った command が空になっていないかが論点です",
+    "PRICE — Gemini 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り24日で、年明けから入出力とも2倍になります",
+    "TTS — gemini-3.1-flash-tts-preview は 12/18 に停止します。読み上げ機能は gemini-3.8-flash-tts などへの切り替えを",
   ],
   en: [
-    "LIVE — gemini-4-live and gemini-4-live-translate launched on 12/2. gemini-4-live is now the listed replacement for 3.1 Flash Live preview",
-    "ARGON — gemini-4-argon shuts down on 12/15 and leaves the AI Studio picker the same day. 9 days left. Move to gemini-4-carbon",
-    "TELEMETRY — A report says system instructions still reach telemetry with logPrompts off. People want a way to check what actually leaves",
-    "TTS — gemini-3.1-flash-tts-preview stops on 12/18. The replacement is gemini-3.8-flash-tts",
-    "MODEL ID — After a migration, compare the model ID you asked for with the one in the response to catch anything you missed",
-    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends 12/31. Worth estimating January's bill now",
+    "CACHE — Since 12/4, Gemini 4 implicit cache prefixes can stay on SSD for up to 12 hours, with no extra storage fee",
+    "SYS INPUT — The Interactions API now takes system_input steps to swap system instructions or tools mid-conversation (preview)",
+    "ARGON — gemini-4-argon shuts down on 12/15, 8 days away, and disappears from AI Studio too. Move to gemini-4-carbon",
+    "MCP — People report servers added with gemini mcp add that never start. The question is whether the saved command ended up empty",
+    "PRICE — Intro pricing for Gemini 3.8, 3.7 and 3.6 Flash ends 12/31, 24 days away. Input and output prices double after that",
+    "TTS — gemini-3.1-flash-tts-preview shuts down on 12/18. Move speech features to gemini-3.8-flash-tts or another option",
   ]
 };
 
