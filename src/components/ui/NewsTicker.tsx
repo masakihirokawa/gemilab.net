@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "CACHE — 12/4 から Gemini 4 の暗黙キャッシュが SSD に最大12時間残るようになりました。追加の保存料金はかかりません",
-    "SYS INPUT — Interactions API で、会話の途中からシステム指示やツールを差し替えられる system_input が使えます（プレビュー）",
-    "ARGON — gemini-4-argon は 12/15 に停止。残り8日です。AI Studio でも選べなくなるので gemini-4-carbon へ移しましょう",
-    "MCP — gemini mcp add で登録したのに動かない、という報告が出ています。設定に入った command が空になっていないかが論点です",
-    "PRICE — Gemini 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り24日で、年明けから入出力とも2倍になります",
-    "TTS — gemini-3.1-flash-tts-preview は 12/18 に停止します。読み上げ機能は gemini-3.8-flash-tts などへの切り替えを",
+    "CLI 0.72.1 — Gemini CLI の安定版 v0.72.1 が 12/7 に出ました。v0.72.0 への修正を1件取り込んだ版です",
+    "CACHE — 12/4 から Gemini 4 の暗黙キャッシュが SSD に最大12時間残ります。追加の保存料金はかかりません",
+    "ARGON — gemini-4-argon は 12/15 に停止。残り7日です。AI Studio でも選べなくなるので gemini-4-carbon へ移しましょう",
+    "WINDOWS — Windows で Gemini CLI の権限確認が失敗する、~\\ のパスが効かない、という報告が続いています。起動元とパスの書き方が論点です",
+    "TTS — gemini-3.1-flash-tts-preview は 12/18 に停止します。残り10日、読み上げ機能は gemini-3.8-flash-tts などへ",
+    "PRICE — Gemini 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り23日で、年明けから入出力とも2倍になります",
   ],
   en: [
+    "CLI 0.72.1 — Gemini CLI v0.72.1 shipped on 12/7 as a stable patch, picking up one fix on top of v0.72.0",
     "CACHE — Since 12/4, Gemini 4 implicit cache prefixes can stay on SSD for up to 12 hours, with no extra storage fee",
-    "SYS INPUT — The Interactions API now takes system_input steps to swap system instructions or tools mid-conversation (preview)",
-    "ARGON — gemini-4-argon shuts down on 12/15, 8 days away, and disappears from AI Studio too. Move to gemini-4-carbon",
-    "MCP — People report servers added with gemini mcp add that never start. The question is whether the saved command ended up empty",
-    "PRICE — Intro pricing for Gemini 3.8, 3.7 and 3.6 Flash ends 12/31, 24 days away. Input and output prices double after that",
-    "TTS — gemini-3.1-flash-tts-preview shuts down on 12/18. Move speech features to gemini-3.8-flash-tts or another option",
+    "ARGON — gemini-4-argon shuts down on 12/15, 7 days away, and disappears from AI Studio too. Move to gemini-4-carbon",
+    "WINDOWS — Windows users report failing permission checks and ~\\ paths that never expand in Gemini CLI. Check how you launch it and how paths are written",
+    "TTS — gemini-3.1-flash-tts-preview shuts down on 12/18, 10 days away. Move speech features to gemini-3.8-flash-tts or another option",
+    "PRICE — Intro pricing for Gemini 3.8, 3.7 and 3.6 Flash ends 12/31, 23 days away. Input and output prices double after that",
   ]
 };
 
