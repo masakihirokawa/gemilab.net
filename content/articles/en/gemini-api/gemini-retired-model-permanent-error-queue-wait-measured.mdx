@@ -5,9 +5,9 @@ category: "gemini-api"
 level: "advanced"
 premium: true
 date: "2026-08-04T13:00"
-updated: "2026-11-04T13:29"
+updated: "2026-12-07T14:43"
 author: "Gemini Lab"
-description: "With the image generation models shutting down soon, I rebuilt a mock server to see what my retry layer actually does when it hits a retired model ID. The damage landed in wall time and queue wait, and never touched the metric I was watching."
+description: "I rebuilt a mock server to see what my retry layer actually does when it keeps calling a model with an announced shutdown date. The damage landed in wall time and queue wait, never in success latency. Updated for the December 15 and 18 shutdowns, with a triage table and the smallest change that instruments queue wait."
 tags: ["Gemini API", "Error Handling", "Retry Design", "Model Migration", "Observability"]
 highlights:
   - "Measured impact of retrying permanent errors: batch wall time went from 1.56s to 8.36s under identical conditions (median of 3 runs)"
@@ -23,6 +23,10 @@ I could not actually describe how my code would break the day after a shutdown. 
 
 Planning a migration on guesswork felt uncomfortable, so I reproduced the failure locally and measured it.
 
+This is written for anyone calling a model with an announced shutdown date from a batch job or a long-running worker. There are two things I hope you take away: the few lines that separate permanent errors from transient ones, and where to put the metric that moves first when things break.
+
+Reading it again in December, the deadlines had moved from image models to other families. `gemini-4-argon` is scheduled to shut down on December 15, and `gemini-3.1-flash-tts-preview` and `gemini-2.5-flash-preview-tts` on December 18 (checked against the official [deprecations page](https://aistudio.google.com/docs/deprecations) on December 7, 2026). The measurement itself does not depend on which model family you use, so I updated the dates and IDs and added a triage table and an instrumentation walkthrough.
+
 ## Permanent and Transient Errors Were Sitting in the Same Bucket
 
 Reading back through the retry layer of a scheduled batch I keep running as an indie developer, one thing was immediately obvious.
@@ -34,6 +38,10 @@ For overload (503 UNAVAILABLE) or rate limits (429 RESOURCE_EXHAUSTED), that pol
 A retired model is not. Wait 3.5 seconds and call again, and you get the same 404 NOT_FOUND back.
 
 So for every model ID I failed to migrate, my batch would throw four calls it was guaranteed to fail, sleeping 3.5 seconds along the way.
+
+I had written that policy after a few nights of being woken by overload 503s. My conclusion at the time was that persistence equals safety, and I skipped the step of looking at what the error actually said. Looking back, I had taught the code to wait without teaching it to ask whether waiting could help.
+
+**Settle unfixable failures on the first response; spend time only on the ones that can recover.** My current retry layer is built backwards from that one line.
 
 The part I could not size was the actual damage. Was this "somewhat slower," or was it serious?
 
@@ -234,6 +242,90 @@ I added queue_p95 midway because the A/B difference only appeared in wall time a
 
 Measure the wrong thing and you can conclude "no difference" while believing you measured correctly. I would not have found this without running it.
 
+## The Smallest Change That Instruments Queue Wait (Before / After)
+
+Here is what that finding looks like when it goes back into real code. Only two things change: each job carries its submission timestamp, and failed jobs keep their duration instead of being dropped from the metric.
+
+My "before" recorded execution time for successful jobs only.
+
+```python
+# Before: only successful jobs were timed
+def run(job):
+    t0 = time.perf_counter()
+    ok, _, _ = naive(job["model"])
+    if ok:
+        metrics.observe("job_seconds", time.perf_counter() - t0)
+    return ok
+```
+
+The "after" stamps the job the moment it is created and carries that through. The difference at pickup time is queue wait. Following the official troubleshooting guidance, it also adds random jitter to the backoff and keeps a fixed retry cap.
+
+```python
+# after.py - place next to client.py from above and run it
+import random, time
+from concurrent.futures import ThreadPoolExecutor
+from client import call, RETRYABLE
+
+QUEUE_WAIT, JOB_SECONDS = [], []
+
+def p95(xs):
+    xs = sorted(xs)
+    return xs[max(int(len(xs) * 0.95) - 1, 0)] if xs else 0.0
+
+def classified_jitter(model, attempts=4, base=0.5):
+    """B plus random jitter, with a fixed retry cap"""
+    t0 = time.perf_counter(); n = 0
+    for i in range(attempts):
+        n += 1
+        code, _ = call(model)
+        if code == 200:
+            return True, n, time.perf_counter() - t0
+        if code not in RETRYABLE:          # settle 404 / 400 on the first response
+            return False, n, time.perf_counter() - t0
+        if i < attempts - 1:
+            time.sleep(base * (2 ** i) + random.uniform(0, base))
+    return False, n, time.perf_counter() - t0
+
+def run(job):
+    started = time.perf_counter()
+    QUEUE_WAIT.append(started - job["enqueued_at"])   # the metric I never had
+    ok, _, _ = classified_jitter(job["model"])
+    JOB_SECONDS.append(time.perf_counter() - started)  # keep failed jobs too
+    return ok
+
+def submit(pool, model):
+    job = {"model": model, "enqueued_at": time.perf_counter()}
+    return pool.submit(run, job)
+
+if __name__ == "__main__":
+    models = ["gemini-3.6-flash"] * 176 + ["imagen-4.0-generate-001"] * 24
+    random.Random(1).shuffle(models)
+    t0 = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        futures = [submit(pool, m) for m in models]
+        ok = sum(f.result() for f in futures)
+    print(f"ok={ok}/{len(models)} wall={time.perf_counter()-t0:.2f}s "
+          f"queue_p95={p95(QUEUE_WAIT)*1000:.0f}ms job_p95={p95(JOB_SECONDS)*1000:.0f}ms")
+```
+
+On December 7 I ran it three times against the same mock server, on Linux with Python 3.10.12, and then three more times with `run` calling `naive` instead.
+
+```text
+# classified_jitter (after)
+ok=176/200 wall=1.43s queue_p95=669ms job_p95=49ms
+ok=176/200 wall=2.76s queue_p95=909ms job_p95=751ms
+ok=176/200 wall=1.60s queue_p95=668ms job_p95=51ms
+
+# swapped to naive
+ok=176/200 wall=7.86s queue_p95=4260ms job_p95=3510ms
+ok=176/200 wall=7.96s queue_p95=4377ms job_p95=3510ms
+ok=176/200 wall=7.74s queue_p95=4130ms job_p95=3509ms
+```
+
+Two things stand out. Queue p95 splits cleanly into the four-second range and the 0.6–0.9 second range, just as it did in August. And once failed jobs are counted, job p95 under naive pins at 3.5 seconds — a number that simply did not exist in my old success-only metric.
+
+The after side's job p95 bouncing between 49 ms and 751 ms is the same two-state flip described above: whether one transient error lands near the boundary. It reconfirmed a rule I now keep — never judge a p95 from a single run.
+
 ## Preflight Is Not for Speed — It Moves the Boundary
 
 C's preflight fetches the model list once before submission and drops jobs whose model is not live.
@@ -261,15 +353,42 @@ The weakness is worth stating. Fetching the model list is a round trip, so for s
 
 If a process will stay alive across an announced shutdown date, the cache TTL needs to be shorter than the gap to that date.
 
-## What to Do Before August 17
+## Triage Table for Crossing a Shutdown Date
 
-Ordered by proximity of the deadline. Dates reflect the official information at the time of writing, so please confirm against primary sources before acting.
+These are the symptoms I see around shutdown dates, in the order I check them. Don't lock onto one cause; work from the "how to check" column.
+
+<table>
+<thead>
+<tr><th>Symptom</th><th>Likely cause</th><th>How to check</th><th>Fix</th></tr>
+</thead>
+<tbody>
+<tr><td>Batch wall time grows, but error rate and success latency stay flat</td><td>Retries against retired IDs are holding workers</td><td>Put queue wait p95 next to 404 counts per model ID</td><td>Remove 404 / 400 from the retryable set</td></tr>
+<tr><td>404 NOT_FOUND keeps coming back for the same model ID</td><td>A retired model, or a typo in the ID</td><td>Check whether the ID appears in the model list (models.list)</td><td>Switch to the replacement ID and reject it at preflight</td></tr>
+<tr><td>No errors, but response length or tone has shifted</td><td>Pre-shutdown auto-routing (for example gemini-4-argon to gemini-4-carbon)</td><td>Log modelVersion from the response (generateContent) and compare with the requested ID</td><td>Request the replacement explicitly and compare outputs on fixed inputs</td></tr>
+<tr><td>429s that don't go away no matter how long you wait</td><td>A quota limit, not a per-minute rate limit</td><td>The error code in the body, and the usage view in AI Studio</td><td>Stop retrying; wait for the reset or request a higher limit</td></tr>
+<tr><td>Only long-running workers start failing the day after a shutdown</td><td>The live-model list cached at startup is stale</td><td>Compare when the list was fetched with the shutdown date</td><td>Make the cache TTL shorter than the gap to the date and refresh on a schedule</td></tr>
+</tbody>
+</table>
+
+The third row is the one I could not see when I started this. The docs say `gemini-4-argon` routes automatically to `gemini-4-carbon` until its December 15 shutdown. So there may be no error at all until the day the endpoint goes away. If your inventory starts from "IDs that are currently erroring," this one may never show up.
+
+## Three Common Misreadings
+
+**"A 429 always clears if you wait."** The official API errors page recommends exponential backoff for per-minute and per-second rate limits, but for a quota-exceeded 429 it says to wait for the quota to reset or request an increase. Same status code, and retrying does not help with one kind.
+
+**"Until the shutdown date, the model I named is the one answering."** As with `gemini-4-argon`, some models are routed to their replacement before they shut down. When output changes with no error, suspect routing first.
+
+**"The dates in the table are fixed."** The deprecations page notes that the listed dates are the earliest possible dates a model might be retired. The audio dates I copied down in November did in fact move afterwards. I've come to treat a shutdown date as something to re-read right before the work, not something to copy into a calendar once.
+
+## What to Do Before a Shutdown Date
+
+I reordered the August list for the December dates. The table lists earliest possible dates, so please confirm against primary sources right before acting.
 
 1. **Inventory your model IDs.** Sweep code, config files, environment variables, and fallback paths for model ID strings. IDs assembled dynamically will not match a text search, so trace those from the assembling function instead.
 2. **Fix error classification in the retry layer first.** This is defense, not migration. Even with an incomplete migration, a layer that refuses to retry permanent errors keeps the damage from spreading into the queue.
 3. **Put a preflight at the boundary.** One reconciliation against the live model list, immediately before job submission.
 4. **Instrument queue wait.** Record submission time and execution start time. It is the first metric that moves when a shutdown date passes.
-5. **Replay identical inputs on the replacement model.** Image generation replacements shift output characteristics, so pin a set of representative prompts and put before and after side by side.
+5. **Replay identical inputs on the replacement model.** Replacements can shift output characteristics, so pin a set of representative inputs and put before and after side by side.
 
 The ordering is deliberate. You could reasonably do step 2 before step 1. Assume the inventory will miss something, and close off the silent failure mode first.
 
@@ -285,7 +404,27 @@ Third, `gemini-3.5-flash`. The docs say the endpoint is not shutting down and ro
 
 The official troubleshooting guidance also recommends adding random jitter and capping retries when you retry 429 and 503. The three implementations here omit jitter to keep conditions identical. In production, add a random term to the sleep in B.
 
-The next shutdown dates from the same table (all noted as earliest possible): on November 17, 2026, `gemini-3.1-flash-live-preview`, `gemini-2.5-flash-native-audio-preview-12-2025`, `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts` and `gemini-3.1-flash-tts-preview` are listed. After image models comes audio, and the same preflight carries over unchanged.
+This paragraph used to end by listing a batch of audio previews scheduled for November 17. Those dates moved, so the next section has the current picture.
+
+## What I Re-checked on December 7
+
+When I pulled the deprecations page again on December 7, the page itself had moved to `aistudio.google.com/docs/deprecations`. The old URL still redirects, but updating your bookmark saves a hop.
+
+Three entries had changed.
+
+<table>
+<thead>
+<tr><th>Model ID</th><th>November table</th><th>December 7 table</th><th>Documented replacement</th></tr>
+</thead>
+<tbody>
+<tr><td>gemini-3.1-flash-tts-preview</td><td>Nov 17</td><td>Dec 18</td><td>gemini-3.8-flash-tts / gemini-3.8-flash-lite-tts</td></tr>
+<tr><td>gemini-2.5-flash-preview-tts</td><td>Nov 17</td><td>Dec 18</td><td>gemini-3.8-flash-tts / gemini-3.8-flash-lite-tts</td></tr>
+<tr><td>gemini-3.1-flash-live-preview</td><td>Nov 17</td><td>No shutdown date announced</td><td>gemini-4-live</td></tr>
+<tr><td>gemini-4-argon</td><td>Not listed</td><td>Dec 15 (auto-routed to gemini-4-carbon until then)</td><td>gemini-4-carbon</td></tr>
+</tbody>
+</table>
+
+Rather than relaxing because a date slid back, I found it better to spend the extra days putting preflight and queue wait in place. The preflight I built for image models works for audio by swapping the set of IDs.
 
 ## What I Decided Against
 
@@ -297,6 +436,14 @@ Breakers earn their keep when transient errors turn chronic, say a region that s
 
 I also passed on matching error message text. Wording like `is not found or no longer supported` can change. I branch on the status code and the `status` field, and keep the message body in logs only.
 
+## What Tends to Bite After the Migration
+
+After rewriting IDs to their replacements, two things actually caught me.
+
+One is that errors disappear but the output feels different. Response length or formatting can drift between the auto-routing period and after the switch. I wrote up the routine of logging the requested model next to the one that actually answered in [this piece on comparing requested and served models](/articles/gemini-updates/gemini-flash-auto-routing-requested-vs-served-model-log).
+
+The other is cost. If the replacement is priced differently, the same batch lands at a different monthly number. December has per-model price changes on different dates, so [the month-by-month comparison of gemini-4-argon and 3.8 Flash](/articles/gemini-updates/gemini-4-argon-vs-38-flash-december-price-gap-five-times) may give you a starting point for the estimate.
+
 ## Where to Start
 
 Instrument queue wait first. It is a matter of carrying the submission timestamp through.
@@ -304,3 +451,5 @@ Instrument queue wait first. It is a matter of carrying the submission timestamp
 Then deliberately mix one retired model ID into a batch and watch what your retry layer does. If the failure mode differs from what you pictured, that gap is the thing to fix.
 
 Until I ran this, I assumed that watching success latency would catch the anomaly. What I found was that the metric I was watching was the one that stayed still.
+
+Before December 15, mix one soon-to-retire ID into a real job and look at the queue wait number once. I've kept to that rule even as dates move, and I'd suggest it as the one thing to do this week.
