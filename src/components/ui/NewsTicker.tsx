@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "CLI 0.72.1 — Gemini CLI の安定版 v0.72.1 が 12/7 に出ました。v0.72.0 への修正を1件取り込んだ版です",
-    "CACHE — 12/4 から Gemini 4 の暗黙キャッシュが SSD に最大12時間残ります。追加の保存料金はかかりません",
-    "ARGON — gemini-4-argon は 12/15 に停止。残り7日です。AI Studio でも選べなくなるので gemini-4-carbon へ移しましょう",
-    "WINDOWS — Windows で Gemini CLI の権限確認が失敗する、~\\ のパスが効かない、という報告が続いています。起動元とパスの書き方が論点です",
-    "TTS — gemini-3.1-flash-tts-preview は 12/18 に停止します。残り10日、読み上げ機能は gemini-3.8-flash-tts などへ",
-    "PRICE — Gemini 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り23日で、年明けから入出力とも2倍になります",
+    "IMAGE GA — 画像モデル gemini-nano-banana-3 が 12/8 に正式提供されました。有料枠のみで、透過 PNG や最大 8K の出力に対応します",
+    "LYRIA — lyria-realtime-exp は 12/15 に停止します。自動の振り替えはなく、Live Music の接続は閉じられます",
+    "ARGON — gemini-4-argon は 12/15 に停止。残り6日です。AI Studio でも選べなくなるので gemini-4-carbon へ移しましょう",
+    "MCP ENV — gemini mcp add のあと、ほかのサーバーの $VAR が展開済みの値で保存される、という報告があります。settings.json を確かめましょう",
+    "VS CODE — VS Code Marketplace の Gemini CLI Companion が 0.20.0 のまま、という指摘が出ています。本体は 0.72.1 です",
+    "PRICE — Gemini 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り22日で、年明けから入出力とも2倍になります",
   ],
   en: [
-    "CLI 0.72.1 — Gemini CLI v0.72.1 shipped on 12/7 as a stable patch, picking up one fix on top of v0.72.0",
-    "CACHE — Since 12/4, Gemini 4 implicit cache prefixes can stay on SSD for up to 12 hours, with no extra storage fee",
-    "ARGON — gemini-4-argon shuts down on 12/15, 7 days away, and disappears from AI Studio too. Move to gemini-4-carbon",
-    "WINDOWS — Windows users report failing permission checks and ~\\ paths that never expand in Gemini CLI. Check how you launch it and how paths are written",
-    "TTS — gemini-3.1-flash-tts-preview shuts down on 12/18, 10 days away. Move speech features to gemini-3.8-flash-tts or another option",
-    "PRICE — Intro pricing for Gemini 3.8, 3.7 and 3.6 Flash ends 12/31, 23 days away. Input and output prices double after that",
+    "IMAGE GA — gemini-nano-banana-3 became generally available on 12/8. Paid tier only, with transparent PNGs and up to 8K output",
+    "LYRIA — lyria-realtime-exp shuts down on 12/15 with no automatic rerouting. Live Music sessions will be closed",
+    "ARGON — gemini-4-argon shuts down on 12/15, 6 days away, and disappears from AI Studio too. Move to gemini-4-carbon",
+    "MCP ENV — A report says gemini mcp add rewrites other servers' $VAR placeholders with expanded values. Check your settings.json",
+    "VS CODE — The Gemini CLI Companion on the VS Code Marketplace is reported to still be 0.20.0, while the CLI itself is at 0.72.1",
+    "PRICE — Intro pricing for Gemini 3.8, 3.7 and 3.6 Flash ends 12/31, 22 days away. Input and output prices double after that",
   ]
 };
 
