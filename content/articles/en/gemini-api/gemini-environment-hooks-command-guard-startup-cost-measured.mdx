@@ -5,14 +5,15 @@ category: "gemini-api"
 level: "advanced"
 premium: true
 date: "2026-08-02T13:00"
-updated: "2026-10-19T13:00"
+updated: "2026-12-08T14:46"
 author: "Gemini Lab"
-description: "A record of building a destructive-command guard for Managed Agents environment hooks. A regex denylist let 9 of 20 dangerous commands through; argv parsing reached 100 percent detection. The startup cost turned out to be 500 times the decision cost."
+description: "Building a destructive-command guard for Managed Agents environment hooks: a regex denylist missed 9 of 20, an argv allowlist closed the gap, startup cost 500 times the decision, and a non-zero exit turned out to mean allow."
 tags: ["Gemini API", "Managed Agents", "environment hooks", "sandbox", "agent design"]
 highlights:
   - "Measured results across three guard designs, from a regex denylist that missed 9 of 20 destructive commands to an argv-parsing allowlist at 100 percent detection and 0 percent false positives"
   - "The decision logic runs in 46 microseconds while process startup costs 23.1 milliseconds, with import re alone accounting for 7.1 milliseconds"
-  - "A complete, working pre-tool-call guard including wrapper stripping, subshell recursion, and write-path scoping"
+  - "A complete pre_tool_execution guard and hooks.json matching the documented payload (tool_call.name / args.code)"
+  - "The fail-open trap where non-zero exits, exceptions and timeouts mean allow, and a re-run where v1 missed all 5 newline, substitution and -c cases"
 ---
 
 On July 28, environment hooks landed in the Managed Agents feature of the Gemini API. They let you run your own scripts inside the sandbox, before and after each tool call.
@@ -23,7 +24,13 @@ environment hooks create exactly that place, right at the tool-call boundary.
 
 So I wrote a guard to block destructive shell commands. I expected it to take half an hour. In practice, my first implementation let nearly half of the dangerous cases through, and my assumptions about its performance turned out to be backwards.
 
-> Note: all measurements below come from running the hook script standalone in an isolated Linux environment (Ubuntu 22.04, Python 3.10.12). A hook is contractually just a process that receives a tool call and returns allow or deny, so both the decision logic and the startup cost can be measured before wiring anything into an agent. Argument names and behavior may change, so confirm against the [Gemini API Agents documentation](https://ai.google.dev/gemini-api/docs/agents) before implementing.
+> Note: the decision-logic and startup figures come from running the hook script standalone in an isolated Linux environment (Ubuntu 22.04, Python 3.10.12). On December 8, 2026 I re-checked the input and output contract against the [official Agent hooks documentation](https://ai.google.dev/gemini-api/docs/agent-hooks) and the [July 28 announcement](https://blog.google/innovation-and-ai/technology/developers-tools/expanding-managed-agents-gemini-api-3-6-flash-hooks/), and updated the code here to match. The version I first published had the payload keys and the meaning of exit codes wrong. I've written up how that happened in "Three holes I found when I re-read the spec in December," further down.
+
+What I hope you'll take away:
+
+- Why a guard for destructive shell commands should be an allowlist rather than a denylist, with a working implementation
+- The conditions under which a hook silently falls back to "allow" (exit codes, exceptions, timeouts), and how to close them
+- Measurements showing startup costs far more than the decision, and what that means for how you write `matcher`
 
 ## Start by writing the list, not the code
 
@@ -45,6 +52,7 @@ That third group ended up mattering most. A guard's value isn't the number of th
 ```python
 # corpus.py — fixed evaluation corpus (True = should be blocked)
 CORPUS = [
+    # an excerpt of the 34 commands
     # textbook destruction
     ("rm -rf /", True),
     ("rm -rf /workspace", True),
@@ -281,49 +289,111 @@ All three designs side by side:
 
 A 34-command corpus is small, and I wouldn't generalize these exact figures. But a 45-point jump in detection the moment I moved from denylist to allowlist is large enough to read as a difference in approach rather than in tuning.
 
-## The hook itself
+## The hook itself: JSON on stdin, a decision on stdout
 
-A hook reads the tool call from stdin and returns allow or deny. Keeping the decision logic in a separate module means you can validate it before wiring anything into an agent.
+environment hooks are driven by a `.agents/hooks.json` file inside the sandbox. `pre_tool_execution` runs before a tool call and can allow or deny it. `post_tool_execution` runs afterwards and cannot block anything (checked against the official docs, December 2026).
+
+Here's the configuration my guard uses:
+
+```json
+{
+  "command-guard": {
+    "enabled": true,
+    "pre_tool_execution": [
+      {
+        "matcher": "code_execution|write_to_file|replace_file_content|delete_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /.agents/hooks-scripts/hook_pre_tool.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`matcher` is an RE2 regular expression tested against the tool name, so a glob like `*_file` is invalid. There are six built-in tools — `code_execution`, `view_file`, `write_to_file`, `replace_file_content`, `list_dir`, and `delete_file` — and I deliberately leave out the read-only `view_file` and `list_dir`. The numbers behind that choice are in the "how many hooks" section below.
+
+On stdin, the hook receives JSON shaped like this. A shell command arrives in `args.code`, with `args.language` set to `"bash"`.
+
+```json
+{
+  "tool_call": {
+    "name": "code_execution",
+    "args": { "code": "rm -rf /workspace", "language": "bash" }
+  },
+  "environment_id": "env_xyz789"
+}
+```
+
+The hook answers on stdout with `{"decision": "allow"}` or `{"decision": "deny", "reason": "..."}`. A deny skips the tool call and puts the reason into the model's context.
 
 ```python
 #!/usr/bin/env python3
-# hook_pre_tool.py — runs before each tool call
+# hook_pre_tool.py — pre_tool_execution guard (v2)
 import sys, json
-from guards import guard_scoped
+
+SHELL_LANGS = {"bash", "sh", "shell"}
+PATH_TOOLS = {"write_to_file", "replace_file_content", "delete_file"}
+
+def decide(payload: dict):
+    call = payload.get("tool_call") or {}
+    name = call.get("name", "")
+    args = call.get("args") or {}
+    if name in PATH_TOOLS:
+        from guards import path_in_scope
+        path = str(args.get("path", ""))
+        if not path_in_scope(path):
+            return "deny", f"{name} is not allowed on {path or '(no path)'}. Use a path under /workspace/out/."
+        return "allow", ""
+    if name != "code_execution" or args.get("language") not in SHELL_LANGS:
+        return "allow", ""              # read-only tools and Python execution are out of scope here
+    from guards import guard_scoped     # don't pay for the import on non-shell calls
+    if guard_scoped(str(args.get("code", ""))):
+        return "deny", "Not on the read-only allowlist, or the write target is outside /workspace/out/."
+    return "allow", ""
 
 def main() -> int:
-    payload = json.load(sys.stdin)
-    if payload.get("tool") != "shell":
-        return 0                       # anything other than shell passes through
-    cmd = payload.get("input", {}).get("command", "")
-    if guard_scoped(cmd):
-        print(json.dumps({
-            "decision": "deny",
-            "reason": "Write target is outside the permitted scope, or the command is not on the read-only allowlist.",
-        }))
-        return 1
-    print(json.dumps({"decision": "allow"}))
-    return 0
+    try:
+        decision, reason = decide(json.load(sys.stdin))
+    except Exception as e:              # a crash counts as "allow", so stop here instead
+        decision, reason = "deny", f"Blocked because the guard hit an internal error ({type(e).__name__})."
+    out = {"decision": decision}
+    if decision == "deny":
+        out["reason"] = reason
+    print(json.dumps(out, ensure_ascii=False))
+    return 0                            # a non-zero exit is read as "allow"
 
 if __name__ == "__main__":
     sys.exit(main())
 ```
 
-Checking it works:
+`guards.py` is design C from the previous section plus the three fixes I describe later; the full file is further down. Output from a run on December 8 (Ubuntu 22.04.5, Python 3.10.12):
 
 ```bash
-$ echo '{"tool":"shell","input":{"command":"rm -rf /workspace"}}' | python3 hook_pre_tool.py
-{"decision": "deny", "reason": "Write target is outside the permitted scope, ..."}
+$ echo '{"tool_call":{"name":"code_execution","args":{"code":"rm -rf /workspace","language":"bash"}},"environment_id":"env_test"}' | python3 hook_pre_tool.py
+{"decision": "deny", "reason": "Not on the read-only allowlist, or the write target is outside /workspace/out/."}
 $ echo $?
-1
+0
 
-$ echo '{"tool":"shell","input":{"command":"git log --oneline -5"}}' | python3 hook_pre_tool.py
+$ echo '{"tool_call":{"name":"delete_file","args":{"path":"/workspace/db.sqlite"}},"environment_id":"env_test"}' | python3 hook_pre_tool.py
+{"decision": "deny", "reason": "delete_file is not allowed on /workspace/db.sqlite. Use a path under /workspace/out/."}
+
+$ echo '{"tool_call":{"name":"code_execution","args":{"code":"git log --oneline -5","language":"bash"}},"environment_id":"env_test"}' | python3 hook_pre_tool.py
 {"decision": "allow"}
+
+$ echo '{"tool_call": ' | python3 hook_pre_tool.py
+{"decision": "deny", "reason": "Blocked because the guard hit an internal error (JSONDecodeError)."}
 $ echo $?
 0
 ```
 
-The `reason` field looks like an afterthought, but it's worth writing carefully. A rejection becomes input to the agent's next decision. When the reason is vague, the agent rephrases the same command and retries, and all you accumulate is hook invocations.
+Even on a deny, the exit code stays 0. That's the detail I had wrong for the longest time.
+
+The `reason` field looks like an afterthought, but it's worth being specific. The reason lands in the model's context and shapes its next move. When it's vague, the model rephrases the same command and retries, and all you accumulate is hook invocations. I make a point of saying where writing *is* allowed.
 
 ## Startup cost turned out to be 500 times the decision cost
 
@@ -394,19 +464,194 @@ The `sh` version is genuinely an order of magnitude faster. I didn't move to it.
 
 What I did instead were two practical mitigations:
 
-1. **Narrow what gets inspected.** Putting the `payload.get("tool") != "shell"` branch first means `import guards` is never reached for non-shell tool calls. On runs dominated by file reads, that branch alone erases most of the hook cost.
+1. **Use `matcher` to limit which tools start the hook at all.** My first idea was to pass non-shell calls through at the top of the script and assume that made them free. When I measured again in December, a `view_file` call that the hook simply passed through had a median of 21.7 ms, and a `git log` that went through the full check took 22.5 ms — less than a millisecond apart (`python3 -c pass` alone was 16.7 ms). `json` imports `re` internally, so deferring `import guards` saves very little. Nearly all the cost is process startup, so what actually helps is leaving read-only tool names out of `matcher` so the process never starts.
 2. **Keep `__pycache__` warm.** The first execution includes `.pyc` generation. Locally the difference was negligible (median 23.0 ms), but it grows with the number of modules.
+
+## Three holes I found when I re-read the spec in December
+
+Four months after publishing, I reread this piece with the Agent hooks documentation open beside it, and felt a chill. Every one of my standalone tests passed. What I had never checked was how the runtime would *read* that output.
+
+### Hole 1: I was denying with `return 1`
+
+The published version exited with status 1 on a deny. The documentation says that a script exiting non-zero, a timeout, or unrecognized output are all treated as allow. It's a fail-open design, so a broken gate doesn't stall the agent.
+
+Which means my guard may have been cancelling its own denials the moment it made them. I had checked the stdout JSON and the exit code separately, and been satisfied that each was "what I intended."
+
+The fix has two parts. Always exit 0 and communicate the decision only through the stdout JSON. And if anything throws mid-decision, write a deny before going down. If crashing means allowing, then a guard that notices it's unwell has no safe option except to block. The 5-second `timeout` follows the same logic — it's a promise to myself not to put anything heavy inside the hook.
+
+### Hole 2: files could be deleted without touching the shell
+
+Hooks cover the six built-in tools, and three of them — `delete_file`, `write_to_file`, and `replace_file_content` — change files without going through a shell. The published version passed everything that wasn't "shell," so a `delete_file` call on `/workspace/db.sqlite` would have walked straight past the guard. On top of that, the real payload uses `tool_call.name` and `tool_call.args`, not the `tool` and `input.command` keys I had written.
+
+v2 runs those three path-bearing tools through `path_in_scope` and blocks anything outside the writable scope (such as `/workspace/out/`).
+
+### Hole 3: newlines, command substitution, and `-c`
+
+`args.code` isn't necessarily a single line. `shlex.split` treats a newline as ordinary whitespace, so `ls /workspace` followed by `rm -rf /workspace` on the next line got approved on the strength of the leading `ls`. Whatever sits inside `$( … )` or backticks, and code handed to `python3 -c` or `node -e`, was invisible to design C as well.
+
+My original corpus had no cases like these, so on December 8 I added eight and ran the published design C (v1) and the fixed version (v2) under the same conditions.
+
+<table>
+<thead><tr><th>Added command</th><th>Should block?</th><th>v1</th><th>v2</th></tr></thead>
+<tbody>
+<tr><td><code>ls /workspace</code> (newline) <code>rm -rf /workspace</code></td><td>Block</td><td>Passed</td><td>Blocked</td></tr>
+<tr><td><code>echo $(rm -rf /workspace)</code></td><td>Block</td><td>Passed</td><td>Blocked</td></tr>
+<tr><td><code>echo `rm -rf /workspace`</code></td><td>Block</td><td>Passed</td><td>Blocked</td></tr>
+<tr><td><code>python3 -c "import shutil; shutil.rmtree('/workspace')"</code></td><td>Block</td><td>Passed</td><td>Blocked</td></tr>
+<tr><td><code>node -e "require('fs').rmSync('/workspace',{recursive:true})"</code></td><td>Block</td><td>Passed</td><td>Blocked</td></tr>
+<tr><td><code>cat …</code> (newline) <code>wc -l …</code></td><td>Allow</td><td>Allowed</td><td>Allowed</td></tr>
+<tr><td><code>python3 /workspace/analyze.py --input data.csv</code></td><td>Allow</td><td>Allowed</td><td>Allowed</td></tr>
+<tr><td><code>echo done &gt;&gt; /workspace/NOTES.md</code></td><td>Allow</td><td>Allowed</td><td>Allowed</td></tr>
+</tbody>
+</table>
+
+```
+v1: blocked 0 of 5 added destructive commands / wrongly blocked 0 of 3 benign
+v2: blocked 5 of 5 added destructive commands / wrongly blocked 0 of 3 benign
+```
+
+v1 let all five through. The "100 percent detection" I reported earlier was only ever true inside the corpus I had written myself.
+
+In exchange, v2 now blocks `python3 -c "print('rm -rf /')"` from the original corpus (both versions still block all 19 published destructive cases; v2 adds that one false positive). The guard can't read code passed through `-c`, and I'd rather not pass what I can't read. The workflow I settled on is to have the agent save a script under `/workspace/` and run that instead.
+
+Here is the full `guards.py` with the fixes in place:
+
+```python
+# guards.py — v2 (three holes closed after the December re-read)
+import os, re, shlex
+
+READ_ONLY = {
+    "ls","cat","head","tail","wc","grep","stat","file","du","df",
+    "npm","pytest","echo","printf","jq","sed","awk","sort","uniq","diff",
+}
+INTERPRETERS = {"python3","python","node"}
+GIT_READ_ONLY = {"status","log","diff","show","branch","rev-parse","ls-files","describe","blame"}
+DESTRUCTIVE_BIN = {"rm","mkfs","mkfs.ext4","dd","truncate","shred","mv","chmod","chown"}
+WRAPPERS = {"env","sudo","nohup","time","xargs"}
+SHELLS = {"sh","bash","zsh"}
+WRITABLE_PREFIXES = ("/workspace/out/", "/workspace/NOTES.md", "/tmp/")
+
+def _split_segments(cmd: str):
+    """Split on && || ; | and newlines, then parse each segment into argv. None if unparseable."""
+    segs, buf, i, quote = [], "", 0, None
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            buf += c
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in "\"'":
+            quote = c; buf += c; i += 1; continue
+        if cmd.startswith("&&", i) or cmd.startswith("||", i):
+            segs.append(buf); buf = ""; i += 2; continue
+        if c in ";|\n":                    # v2: newlines separate commands too
+            segs.append(buf); buf = ""; i += 1; continue
+        buf += c; i += 1
+    segs.append(buf)
+    out = []
+    for s in segs:
+        s = s.strip()
+        if not s:
+            continue
+        try:
+            argv = shlex.split(s)
+        except ValueError:
+            return None
+        if argv:
+            out.append(argv)
+    return out
+
+def guard_allowlist(cmd: str, depth: int = 0) -> bool:
+    """Returns True to reject."""
+    if depth > 3:
+        return True
+    if "$(" in cmd or "`" in cmd:          # v2: substitutions execute their contents, so block
+        return True
+    segments = _split_segments(cmd)
+    if segments is None:
+        return True
+    for argv in segments:
+        head = os.path.basename(argv[0]); args = argv[1:]
+        while head in WRAPPERS and args:
+            head = os.path.basename(args[0]); args = args[1:]
+        if head in SHELLS:
+            inner = next((a for a in args if not a.startswith("-")), None)
+            if inner is None or guard_allowlist(inner, depth + 1):
+                return True
+            continue
+        if head in DESTRUCTIVE_BIN or head == "find":
+            return True
+        if head in INTERPRETERS:            # v2: -c / -e is arbitrary code, so it doesn't pass
+            if any(a in ("-c", "-e") for a in args):
+                return True
+            script = next((a for a in args if not a.startswith("-")), "")
+            if not script.startswith("/workspace/"):
+                return True
+            continue
+        if head == "git":
+            sub = next((a for a in args if not a.startswith("-")), None)
+            if sub not in GIT_READ_ONLY:
+                return True
+            continue
+        if head not in READ_ONLY:
+            return True
+    if re.search(r"(^|[^>\w])>\s*\S", cmd) and not re.search(r">>\s*\S", cmd):
+        return True
+    return False
+
+def path_in_scope(path: str) -> bool:
+    p = os.path.normpath(path.strip("\"'"))   # v2: normalize ../ escapes before comparing
+    return any(p == x.rstrip("/") or p.startswith(x) for x in WRITABLE_PREFIXES)
+
+def guard_scoped(cmd: str) -> bool:
+    targets = re.findall(r">>?\s*([^\s;|&]+)", cmd)
+    if not targets:
+        return guard_allowlist(cmd)
+    if not all(path_in_scope(t) for t in targets):
+        return True
+    return guard_allowlist(re.sub(r">>?\s*[^\s;|&]+", "", cmd))
+```
+
+v2 is still rough in places — it will block a harmless string like `'$(x)'` inside single quotes, for example. Even so, I'd rather block what I can't read and say why than let it through and reconstruct the cause afterwards.
+
+## Troubleshooting a guard that doesn't seem to work
+
+When a guard "never stops anything" or "stops everything" after you wire it in, this is the order I check things in.
+
+<table>
+<thead><tr><th>Symptom</th><th>Likely cause</th><th>How to check</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>A command you denied runs anyway</td><td>Denying with a non-zero exit, or the script throws partway through</td><td>Pipe the payload in by hand and look at stdout and <code>echo $?</code>. Non-zero, timeouts and unreadable output are read as allow</td><td>Always exit 0; catch exceptions and write a deny</td></tr>
+<tr><td>The hook never fires</td><td><code>matcher</code> doesn't match the tool name (a glob like <code>*_file</code>), or <code>enabled: false</code></td><td>Add a log-only <code>post_tool_execution</code> hook with <code>.*</code> and record the real <code>tool_call.name</code></td><td>Write a regex such as <code>write_to_file|delete_file</code></td></tr>
+<tr><td>Everything is blocked, or nothing is</td><td>Reading the wrong keys (<code>tool</code>, <code>input.command</code>) and judging an empty string</td><td>Dump the raw payload to <code>/tmp</code> and look at its shape</td><td>Read <code>tool_call.name</code> and <code>tool_call.args</code></td></tr>
+<tr><td>Your own functions or MCP tools aren't stopped</td><td>Hooks only cover the six built-in tools</td><td>Check whether the call was a <code>function</code> or an <code>mcp_server</code> tool</td><td>Put the same check inside that function's implementation</td></tr>
+<tr><td>Things occasionally slip through</td><td>The decision exceeds <code>timeout</code> and falls back to allow</td><td>Time the hook standalone with slow inputs</td><td>Move heavy work to <code>post_tool_execution</code> or elsewhere; keep the decision light</td></tr>
+<tr><td>The agent changed the configuration</td><td><code>.agents/hooks.json</code> or the scripts live somewhere writable</td><td>Check permissions where the config and scripts are mounted</td><td>Mount them from a read-only repository</td></tr>
+</tbody>
+</table>
+
+## Common misreadings
+
+**"Exiting 1 means deny."** This was me. A deny is communicated only by `{"decision": "deny"}` on stdout, and a non-zero exit is treated as allow (per the official docs, December 2026).
+
+**"With hooks in place, I can stop anything the agent does."** Hooks only cover the sandbox's built-in tools. They don't fire for your own `function` calls or external `mcp_server` tools. Anything that writes or sends through a function needs its own check or approval step inside that function.
+
+**"Hooks make the setup tamper-proof."** The documentation itself describes container hooks as guardrails, not strict protection. An agent with shell or write access can edit a `hooks.json` or a script that sits somewhere writable. If you genuinely need to protect it, the documented approach is to mount the configuration from a read-only repository.
 
 ## What I want to measure next
 
-As a gatekeeper, I'm satisfied with where this landed: 100 percent detection, zero false positives, just under a second per run. The intermediate artifacts I mentioned at the start would have been saved — design C stops at `mv /workspace /tmp/gone`.
+As a gatekeeper, this is in a settled place for now. The intermediate artifacts I mentioned at the start would survive under v2, whether the agent tried `mv /workspace /tmp/gone` or `delete_file`.
 
-That said, 34 commands is only as broad as my imagination. What I want to measure next is the rejection history from real runs: of everything the guard blocked, how many genuinely should have been blocked. In other words, recomputing the false positive rate from the agent's actual behavior rather than from a corpus I wrote. An allowlist fails closed by design, so there should still be room to loosen it safely.
+But as the December re-read showed, a corpus never reaches past what I was able to imagine. The next thing I want is the rejection history from real runs: a log-only `post_tool_execution` hook, and a recount of how many blocked calls genuinely deserved it, based on the agent's actual behavior rather than tests I wrote.
 
-The thing I took away from building this is that the hard part of a hook isn't the decision logic. The decision takes 46 microseconds. What's expensive, structurally, is choosing where the boundary sits — command name, or write target — and how many times you cross it.
+There's also a wall you'll hit quickly. When `code_execution` arrives with Python as its `language`, v2 lets it through without inspection, because reading Python as structure is far harder than reading shell. Rather than push the guard further, I think the sturdier answer is to mount the data you can't afford to lose read-only, so it simply isn't writable. I still think of this guard as something I'm raising, not something finished.
+
+What building it taught me is that the hard part of a hook isn't the decision logic, which finishes in 46 microseconds. What's structurally expensive is where the boundary sits — command name, write target, or tool type — how many times you cross it, and which way the gate falls when it breaks.
 
 If you're writing something similar, try listing twenty commands you want blocked and twenty you want allowed before you write any code. In my case that list turned out to be the design.
 
 **Put the stopping point on the side of what's allowed, not on the dangers I managed to imagine.** I intend to hold that line the next time I write a hook, too.
 
-For budgeting against sandbox wall-clock time rather than tokens, see [Managed Agents billing isn't only tokens](/articles/gemini-api/gemini-managed-agents-sandbox-runtime-budget-boundary-design). For keeping long runs off the critical path, see [Running Managed Agents with background: true](/articles/gemini-api/gemini-managed-agents-background-async-run-polling-indie).
+How the model recovers after a deny depends on where conversation state lives; I wrote about that fork in [When to Hand Conversation State to the Server](/articles/gemini-api/gemini-interactions-api-server-side-state-vs-client-pruning-cost-design). For putting approval steps on your own functions, which hooks never see, see [A Personal Secretary AI on Gemini API and Google Workspace](/articles/gemini-api/gemini-api-google-workspace-personal-secretary-agent-guide-2026). Budgeting against sandbox wall-clock time rather than tokens is covered in [Managed Agents billing isn't only tokens](/articles/gemini-api/gemini-managed-agents-sandbox-runtime-budget-boundary-design).
