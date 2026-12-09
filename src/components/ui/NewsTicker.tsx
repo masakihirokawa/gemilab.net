@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "IMAGE GA — 画像モデル gemini-nano-banana-3 が 12/8 に正式提供されました。有料枠のみで、透過 PNG や最大 8K の出力に対応します",
-    "LYRIA — lyria-realtime-exp は 12/15 に停止します。自動の振り替えはなく、Live Music の接続は閉じられます",
-    "ARGON — gemini-4-argon は 12/15 に停止。残り6日です。AI Studio でも選べなくなるので gemini-4-carbon へ移しましょう",
-    "MCP ENV — gemini mcp add のあと、ほかのサーバーの $VAR が展開済みの値で保存される、という報告があります。settings.json を確かめましょう",
-    "VS CODE — VS Code Marketplace の Gemini CLI Companion が 0.20.0 のまま、という指摘が出ています。本体は 0.72.1 です",
-    "PRICE — Gemini 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り22日で、年明けから入出力とも2倍になります",
+    "CLI 0.73 — Gemini CLI の安定版 v0.73.0 が 12/8 に出ました。Windows の IDE 連携や MCP の OAuth まわりを修正しています",
+    "AGENTS — AI Studio に Managed Agents ダッシュボードが加わりました（12/8）。呼び出しや使用量を画面で追えます",
+    "ARGON — gemini-4-argon と lyria-realtime-exp は 12/15 に停止します。残り5日、argon は gemini-4-carbon へ移しましょう",
+    "PASTE — 貼り付けた直後の Enter が送信ではなく改行になる、という報告が出ています。処理が重いときに起きやすいようです",
+    "BASICS — AI Studio で使用量と支出を月に1回見ておくと、請求の変化に早く気づけます",
+    "PRICE — Gemini 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り21日で、年明けから入出力とも2倍になります",
   ],
   en: [
-    "IMAGE GA — gemini-nano-banana-3 became generally available on 12/8. Paid tier only, with transparent PNGs and up to 8K output",
-    "LYRIA — lyria-realtime-exp shuts down on 12/15 with no automatic rerouting. Live Music sessions will be closed",
-    "ARGON — gemini-4-argon shuts down on 12/15, 6 days away, and disappears from AI Studio too. Move to gemini-4-carbon",
-    "MCP ENV — A report says gemini mcp add rewrites other servers' $VAR placeholders with expanded values. Check your settings.json",
-    "VS CODE — The Gemini CLI Companion on the VS Code Marketplace is reported to still be 0.20.0, while the CLI itself is at 0.72.1",
-    "PRICE — Intro pricing for Gemini 3.8, 3.7 and 3.6 Flash ends 12/31, 22 days away. Input and output prices double after that",
+    "CLI 0.73 — Gemini CLI v0.73.0 became the stable release on 12/8, with fixes for Windows IDE integration and MCP OAuth",
+    "AGENTS — AI Studio added a Managed Agents dashboard on 12/8, so you can follow calls and token usage on screen",
+    "ARGON — gemini-4-argon and lyria-realtime-exp shut down on 12/15, 5 days away. Move argon to gemini-4-carbon",
+    "PASTE — A report says pressing Enter right after a paste inserts a newline instead of sending, especially when the CLI is busy",
+    "BASICS — Checking usage and spend in AI Studio once a month helps you spot billing changes early",
+    "PRICE — Intro pricing for Gemini 3.8, 3.7 and 3.6 Flash ends 12/31, 21 days away. Input and output prices double after that",
   ]
 };
 
