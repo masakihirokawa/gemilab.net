@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "NIGHTLY — Gemini CLI のナイトリー（12/10）で、ワークスペースの .env からプロキシ・TLS の設定を読まない変更が入りました。安定版は v0.73.0 のまま",
-    "ARGON — gemini-4-argon は 12/15 に停止し、AI Studio でも選べなくなります。残り4日、gemini-4-carbon への置き換えを",
-    "RESUME — セッションを再開すると最後のメッセージが消える、という報告が出ています。記録の末尾に改行がない場合です",
-    "REGION — 「お住まいの国ではまだ使えません」と出たら、アカウントの国と接続元の順に確かめると原因を絞れます",
-    "USAGE — AI Studio の使用量と支出は月に1回見ておくと、導入価格が終わったあとの差にすぐ気づけます",
-    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終わり、入出力とも2倍になります。残り20日、月額の見積もりを",
+    "NIGHTLY — Gemini CLI のナイトリー（12/11）で、エラーレポートを共有の一時フォルダに置かない変更が入りました。安定版は v0.73.0 のまま",
+    "ARGON — gemini-4-argon は 12/15 に停止し、AI Studio でも選べなくなります。残り3日、gemini-4-carbon への置き換えを",
+    "FIFO — Gemini CLI が名前付きパイプを読むと止まり、重なると全体が固まる、という報告が出ています",
+    "LEARN — 学習ツールは答えを先に出さず、一緒に考える形で進みます。子どもに渡す前に10分試すと動きがわかります",
+    "JSON — 構造化出力を初めて使うなら、先にスキーマを1つ決めておくと、返ってくる形が安定します",
+    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 で終わり、入出力とも2倍になります。残り19日、月額の見積もりを",
   ],
   en: [
-    "NIGHTLY — The 12/10 Gemini CLI nightly stops reading proxy and TLS settings from a workspace .env file. The stable release is still v0.73.0",
-    "ARGON — gemini-4-argon shuts down on 12/15 and disappears from AI Studio the same day. 4 days left to switch to gemini-4-carbon",
-    "RESUME — Users report that resuming a session can drop the last message when the saved log has no trailing newline",
-    "REGION — Seeing \"Gemini isn't currently supported in your country\"? Check your account's country first, then where you connect from",
-    "USAGE — A monthly look at usage and spend in AI Studio makes the jump after intro pricing ends easy to spot",
-    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends 12/31 and input and output prices double. 20 days left to redo your estimate",
+    "NIGHTLY — The 12/11 Gemini CLI nightly keeps error reports out of the shared temp directory. The stable release is still v0.73.0",
+    "ARGON — gemini-4-argon shuts down on 12/15 and disappears from AI Studio the same day. 3 days left to switch to gemini-4-carbon",
+    "FIFO — Users report Gemini CLI hanging on a named pipe, and a few of them stalling the whole process",
+    "LEARN — Guided learning works through problems with you instead of giving the answer first. Try it for 10 minutes before handing it to a child",
+    "JSON — New to structured output? Decide on one schema first and the shape of each reply stays steady",
+    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends 12/31 and input and output prices double. 19 days left to redo your estimate",
   ]
 };
 
