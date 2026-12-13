@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "NIGHTLY — Gemini CLI v0.75.0-nightly.20261212 で、フックで止まったターンが次の話者判定へ流れる件などを修正",
-    "ARGON — 12/15 から gemini-4-argon は gemini-4-carbon へ自動で振り替わり、Carbon の単価になります。残り2日",
-    "SIGNIN — 保存済みの認証があるのにサインインを何度も求められる、という声が出ています",
-    "TTS — 12/18 に TTS プレビュー3種が停止します。残り5日、gemini-3.8-flash-tts へ",
-    "SCHEMA — responseSchema を Interactions API に移すときは、同じ点と違う点を先に並べると迷いません",
-    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り18日、入出力とも2倍になります",
+    "LYRIA — 12/15 に lyria-realtime-exp と Live Music が停止します。振り替え先はありません",
+    "ARGON — 明日 12/15 から gemini-4-argon は gemini-4-carbon へ自動で振り替わり、Carbon の単価になります",
+    "CONFIG — CLI に書いた設定のいくつかが、エラーも出ずに効いていない、という報告が出ています",
+    "TTS — 12/18 に TTS プレビュー3種が停止します。残り4日、gemini-3.8-flash-tts へ",
+    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り17日、入出力とも2倍になります",
+    "MODEL — モデル ID を設定の1か所にまとめておくと、振り替えの日に直す場所が1つで済みます",
   ],
   en: [
-    "NIGHTLY — Gemini CLI v0.75.0-nightly.20261212 stops hook-terminated turns from falling through to the next-speaker check",
-    "ARGON — From 12/15, gemini-4-argon requests route to gemini-4-carbon at Carbon rates. 2 days left",
-    "SIGNIN — Users report repeated Google sign-in prompts even after cached credentials load",
-    "TTS — Three TTS preview models shut down on 12/18. 5 days left to move to gemini-3.8-flash-tts",
-    "SCHEMA — Moving responseSchema to the Interactions API? List what stays the same and what changes first",
-    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends 12/31. In 18 days, input and output prices double",
+    "LYRIA — lyria-realtime-exp and Live Music shut down on 12/15, with no replacement routing",
+    "ARGON — Starting tomorrow (12/15), gemini-4-argon requests route to gemini-4-carbon at Carbon rates",
+    "CONFIG — Users report several Gemini CLI settings that load without errors but have no effect",
+    "TTS — Three TTS preview models shut down on 12/18. 4 days left to move to gemini-3.8-flash-tts",
+    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends 12/31. In 17 days, input and output prices double",
+    "MODEL — Keep model IDs in one place in your config so a reroute day means one edit, not ten",
   ]
 };
 
