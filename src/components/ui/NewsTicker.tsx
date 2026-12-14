@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "LYRIA — 12/15 に lyria-realtime-exp と Live Music が停止します。振り替え先はありません",
-    "ARGON — 明日 12/15 から gemini-4-argon は gemini-4-carbon へ自動で振り替わり、Carbon の単価になります",
-    "CONFIG — CLI に書いた設定のいくつかが、エラーも出ずに効いていない、という報告が出ています",
-    "TTS — 12/18 に TTS プレビュー3種が停止します。残り4日、gemini-3.8-flash-tts へ",
-    "PRICE — 3.8・3.7・3.6 Flash の導入価格は 12/31 まで。残り17日、入出力とも2倍になります",
-    "MODEL — モデル ID を設定の1か所にまとめておくと、振り替えの日に直す場所が1つで済みます",
+    "TRANSCRIBE — 12/10 に Gemini Transcribe 1 が Interactions API で使えるようになりました",
+    "ARGON — 本日 12/15 から gemini-4-argon は gemini-4-carbon へ自動で振り替わり、AI Studio では選べません",
+    "RESUME — --resume で再開すると計画やログが消える、という報告が Gemini CLI に出ています",
+    "CACHE — 2027/1/12 から Gemini 4 のキャッシュ書き込みは入力単価の1.25倍に。残り28日、opt out も選べます",
+    "IMAGE — 外部 URL の画像で 429 が出るときは、Base64 か Files API に寄せる手があります",
+    "NEON — Argon の後は、深く考える用途なら Carbon、速さ重視なら Neon と用途で選べます",
   ],
   en: [
-    "LYRIA — lyria-realtime-exp and Live Music shut down on 12/15, with no replacement routing",
-    "ARGON — Starting tomorrow (12/15), gemini-4-argon requests route to gemini-4-carbon at Carbon rates",
-    "CONFIG — Users report several Gemini CLI settings that load without errors but have no effect",
-    "TTS — Three TTS preview models shut down on 12/18. 4 days left to move to gemini-3.8-flash-tts",
-    "PRICE — Intro pricing for 3.8, 3.7 and 3.6 Flash ends 12/31. In 17 days, input and output prices double",
-    "MODEL — Keep model IDs in one place in your config so a reroute day means one edit, not ten",
+    "TRANSCRIBE — Gemini Transcribe 1 landed in the Interactions API on 12/10",
+    "ARGON — As of today (12/15), gemini-4-argon routes to gemini-4-carbon and is no longer selectable in AI Studio",
+    "RESUME — Gemini CLI users report --resume wiping the session's plans and activity log",
+    "CACHE — From 2027/1/12, Gemini 4 cache writes cost 1.25x the input rate. 28 days left, and you can opt out",
+    "IMAGE — Hitting 429 with image URLs? Sending Base64 or using the Files API is an option",
+    "NEON — After Argon: pick Carbon for deeper reasoning, Neon when speed matters",
   ]
 };
 
