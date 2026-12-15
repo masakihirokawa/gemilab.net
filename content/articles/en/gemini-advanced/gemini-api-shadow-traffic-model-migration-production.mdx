@@ -5,7 +5,7 @@ category: "gemini-advanced"
 level: "advanced"
 premium: true
 date: "2026-04-24T12:00"
-updated: "2026-11-08T18:39"
+updated: "2026-12-15T14:41"
 author: "Gemini Lab"
 description: "Stop treating Gemini model migrations as a coin flip. This guide walks through a production-ready shadow traffic architecture — duplicate real inputs to the new model, quantify output drift, and cut over progressively. Includes Python and Cloud Tasks code you can ship today."
 tags: ["gemini", "model-migration", "shadow-traffic", "production", "sre", "canary"]
@@ -19,7 +19,7 @@ When Google announced that Gemini 2.0 Flash would be deprecated, I had three pro
 
 Shadow traffic solves this structurally. You send each production request to both the old and new models in parallel, return the old model's response to the user, and quietly collect the new model's response for later comparison. Over a few days of real traffic, you accumulate enough data to ask concrete questions: "On what percentage of inputs do the outputs materially diverge?" and "Which categories of input are most at risk?" Those answers replace gut feel with evidence.
 
-I run several Gemini-powered products, and reinventing this plumbing every time a model deprecates has gotten old. What follows is the pattern I've distilled, with the code and the operational details that made it survive contact with real traffic.
+I use Gemini for things like localizing the store descriptions of my wallpaper apps and sorting inquiries on the websites I run, and rebuilding this plumbing for every migration got old. What follows is the pattern I've distilled. The December 2026 revision adds one trap I wish I'd known earlier: once the provider starts **auto-routing** a retired ID to its successor, your shadow can quietly end up comparing a model with itself.
 
 ## Why LLM migrations default to "deploy and hope"
 
@@ -49,6 +49,8 @@ Here is the minimal implementation that honors all three.
 
 import asyncio
 import logging
+import os
+import random
 from google import genai
 
 logger = logging.getLogger(__name__)
@@ -56,14 +58,17 @@ logger = logging.getLogger(__name__)
 class ShadowTrafficClient:
     def __init__(
         self,
-        primary_model: str = "gemini-2.5-pro",
-        shadow_model: str = "gemini-3-pro",
+        # Read IDs from config; these examples come from the official model list (Nov 2026)
+        primary_model: str = os.environ.get("PRIMARY_MODEL", "gemini-3.6-flash"),
+        shadow_model: str = os.environ.get("SHADOW_MODEL", "gemini-3.8-flash"),
         shadow_sample_rate: float = 0.1,  # shadow 10% of production traffic
     ):
         self.client = genai.Client()
         self.primary_model = primary_model
         self.shadow_model = shadow_model
         self.shadow_sample_rate = shadow_sample_rate
+        # Keep references to background tasks so they aren't collected mid-flight
+        self._background: set[asyncio.Task] = set()
 
     async def generate(self, prompt: str, request_id: str) -> str:
         # 1. Call the primary and prepare to return its response
@@ -72,11 +77,12 @@ class ShadowTrafficClient:
         )
 
         # 2. Sample, then fire-and-forget into the shadow path
-        import random
         if random.random() < self.shadow_sample_rate:
-            asyncio.create_task(
+            task = asyncio.create_task(
                 self._shadow_execute(prompt, request_id, primary_response)
             )
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
 
         return primary_response  # user only ever sees the primary
 
@@ -86,6 +92,8 @@ class ShadowTrafficClient:
                 model=model,
                 contents=prompt,
             )
+            # The model that actually answered; differs from `model` after auto-routing
+            logger.info(f"[{req_id}] {role} requested={model} served={response.model_version}")
             return response.text
         except Exception as e:
             # Primary failures bubble up; shadow failures are caught below.
@@ -107,7 +115,7 @@ class ShadowTrafficClient:
         pass
 ```
 
-The operative detail: `asyncio.create_task` returns immediately, so the user's response time depends solely on the primary. If you ever catch yourself about to type `await shadow_task`, step away from the keyboard — I promise, I've been there.
+The operative detail: `asyncio.create_task` returns immediately, so the user's response time depends solely on the primary. If you ever catch yourself about to type `await shadow_task`, step away from the keyboard — I promise, I've been there. The other half is keeping a reference to the task. The Python docs say the event loop holds only weak references to tasks, so a task whose return value you drop can vanish mid-execution. My short local test didn't reproduce it, but the failure mode — shadow counts thinning out only at peak hours — is subtle enough that I write the `set` in from day one.
 
 ## Promoting shadow calls to a dedicated queue
 
@@ -155,11 +163,11 @@ I default to Cloud Tasks, but Pub/Sub plus a Cloud Run worker is just as viable.
 
 ## Quantifying output drift: what to actually measure
 
-Once shadow data is flowing, you cannot manually review thousands of response pairs a day. I tried. It doesn't scale. The job of the measurement layer is to surface only the pairs that deserve a human's attention.
+Once shadow data is flowing, even 10% sampling produces more pairs within a few days than anyone can read. I tried. It doesn't scale. The job of the measurement layer is to surface only the pairs that deserve a human's attention.
 
 I bucket drift into three metric families.
 
-Semantic similarity: compute embeddings for both responses and take the cosine similarity. Pairs below 0.85 get flagged for review. The Gemini embedding API handles both responses in a single batched call.
+Semantic similarity: compute embeddings for both responses and take the cosine similarity. Pairs below 0.85 get flagged for review. That number isn't an official recommendation; it's what matched my own eyeballing on a summarization task. Re-derive it per task by reading the first hundred or so pairs. The Gemini embedding API handles both responses in a single batched call.
 
 Task-specific metrics: define what drift means for your use case. For summarisation it might be keyword coverage against a reference. For translation, ratio of character counts. For Function Calling, whether both models chose the same tool. These metrics catch regressions that semantic similarity alone can miss.
 
@@ -179,8 +187,9 @@ client = genai.Client()
 async def semantic_similarity(text_a: str, text_b: str) -> float:
     # Embed both responses and compute cosine similarity.
     try:
-        embedding = client.models.embed_content(
-            model="gemini-embedding-001",
+        # Use the aio client inside async code; the sync call blocks the loop
+        embedding = await client.aio.models.embed_content(
+            model="gemini-embedding-001",  # served as of Nov 2026; successor is gemini-embedding-2
             contents=[text_a, text_b],
         )
         a = np.array(embedding.embeddings[0].values)
@@ -211,6 +220,92 @@ def schema_match(primary_json: str, shadow_json: str, required_keys: list[str]) 
 ```
 
 Write the annotated pairs back to BigQuery (or any columnar store you can query) and build a single dashboard: similarity distribution, schema mismatch rate, and task-specific metrics broken down by input category. That dashboard becomes the basis for the go/no-go conversation.
+
+## When auto-routing starts, your shadow compares a model with itself
+
+Through 2026, more Gemini API retirements have taken the form "don't shut down, route to the successor." As of November 2026, the official deprecations page says requests to `gemini-3.5-flash` are routed to `gemini-3.6-flash`, and requests to `gemini-3.7-flash` to `gemini-3.8-flash`. No 404. Calls keep succeeding.
+
+That's a blind spot for shadow traffic. If your primary names `gemini-3.7-flash` and your shadow names `gemini-3.8-flash`, then from routing day on, 3.8 Flash answers both. Similarity drifts toward 1.0 and the dashboard says "safe to migrate." You're comparing two outputs of the same model.
+
+I noticed only because the similarity distribution jumped to the right overnight. I almost celebrated. Then I stopped, because an improvement should have a cause, and I couldn't find one.
+
+**Compare by the model that answered, not the model you asked for.** `generateContent` responses carry `modelVersion` (`response.model_version` in the Python SDK). Log both the requested ID and the served version on each side, and check that the comparison is valid before you look at any score.
+
+```python
+# served_gate.py
+# Each log row: (request_id, primary_req, primary_served, shadow_req, shadow_served, similarity)
+
+def naive_gate(rows, th=0.85, need=0.98):
+    ok = sum(1 for r in rows if r[5] >= th) / len(rows)
+    return ("GO" if ok >= need else "HOLD"), ok
+
+def served_gate(rows):
+    same = [r[0] for r in rows if r[2] == r[4]]     # both sides served by the same model
+    routed = [r[0] for r in rows if r[1] != r[2]]   # requested != served -> auto-routed
+    valid = [r for r in rows if r[2] != r[4]]       # rows you may use for the decision
+    return same, routed, valid
+
+ROWS = [
+    ("r1", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", 0.99),
+    ("r2", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", 0.98),
+    ("r3", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", 0.97),
+    ("r4", "gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.8-flash", 0.81),
+]
+print("naive:", naive_gate(ROWS[:3]))
+same, routed, valid = served_gate(ROWS)
+print("same_model_pairs:", same)
+print("routed_requests:", routed)
+print("valid_pairs:", len(valid), "/", len(ROWS))
+```
+
+Run locally on Python 3.10 with four rows shaped like my log:
+
+```text
+naive: ('GO', 1.0)
+same_model_pairs: ['r1', 'r2', 'r3']
+routed_requests: ['r1', 'r2', 'r3']
+valid_pairs: 1 / 4
+```
+
+The similarity-only gate says GO on the three post-routing rows. Looked at by served version, none of them is a real comparison; only r4 counts, and it sits at 0.81, under the threshold.
+
+One caveat: a September 2026 report on the official forum says the Interactions API response has no equivalent of `modelVersion` ([Interactions API: response doesn't report the concrete model version](https://discuss.ai.google.dev/t/interactions-api-response-doesnt-report-the-concrete-model-version-no-equivalent-of-generatecontents-modelversion/185217)). I haven't confirmed whether that has changed. If your shadow runs through Interactions, line up routing announcement dates against your comparison log instead.
+
+## Offline evals, shadow, canary: which one does what
+
+They stack rather than compete, but it helps to know which one you can drop when time is short.
+
+<table>
+<thead><tr><th>Method</th><th>Tells you</th><th>Doesn't tell you</th><th>Cost</th><th>Best for</th></tr></thead>
+<tbody>
+<tr><td>Offline eval (fixed test set)</td><td>Regressions on inputs you anticipated</td><td>The skew of real user input</td><td>Low</td><td>Prompt changes, every CI run</td></tr>
+<tr><td>Shadow</td><td>Output drift and format breakage on real input</td><td>User reaction, business metrics</td><td>Medium (the shadow calls)</td><td>Cross-generation migrations; vetting a routing target</td></tr>
+<tr><td>Canary</td><td>User reaction, retention, error rate</td><td>Impact on segments not yet exposed</td><td>Low (only the swapped share)</td><td>Going live once shadow shows formats line up</td></tr>
+</tbody>
+</table>
+
+The rule I use: **if the migration can change output format — JSON keys, language, tool choice — don't skip shadow; for a same-generation update that can't, offline evals plus a canary are enough.**
+
+## Symptom-first troubleshooting
+
+<table>
+<thead><tr><th>Symptom</th><th>Likely cause</th><th>How to check</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>Similarity jumped close to 1.0 on a specific day</td><td>The primary ID was auto-routed to its successor</td><td>Compare <code>model_version</code> on both sides of the log</td><td>Re-point the primary, or rebuild the comparison pair</td></tr>
+<tr><td>Shadow counts drop only at peak hours</td><td>No reference held to <code>create_task</code> results; tasks collected mid-flight</td><td>Count enqueued vs. logged per hour</td><td>Keep tasks in a set; discard on completion</td></tr>
+<tr><td>Every shadow call failed and nobody noticed</td><td>Wrong or retired ID returning 404; exceptions swallowed</td><td>Track shadow success rate as a metric</td><td>Move IDs to config; check success rate in the first hours</td></tr>
+<tr><td>Primary latency rose after enabling shadow</td><td>Shadow is awaited, or competes for CPU in-process</td><td>Compare p95 with shadow on vs. off</td><td>Offload to a queue such as Cloud Tasks</td></tr>
+<tr><td>429s rising on the new model only</td><td>Shadow is burning the new model's quota first</td><td>Per-model usage in the Cloud console</td><td>Lower the sample rate; leave headroom for the canary</td></tr>
+</tbody>
+</table>
+
+## Common misconceptions
+
+**"Once it's in `create_task`, the event loop will see it through."** The Python docs ask you to keep a reference because the loop only holds weak ones. Fire-and-forget still means "keep a handle."
+
+**"High similarity means it's safe to migrate."** After auto-routing, high similarity is guaranteed and meaningless. Compute it only over rows where the served versions differ.
+
+**"Pointing at a `-latest` alias makes migration work go away."** The official model list says `-latest` aliases are swapped as new versions ship, with two weeks' notice. The contents change on a schedule; checking the drift doesn't go away. For shadow, compare concrete IDs, not aliases.
 
 ## Cost control is part of the design
 
@@ -256,7 +351,8 @@ class RolloutRouter:
         # Turn the user id into a deterministic bucket in [0, 1)
         digest = hashlib.sha256(user_id.encode()).hexdigest()
         bucket = int(digest[:8], 16) / 0xffffffff
-        return "gemini-3-pro" if bucket < self.new_model_share else "gemini-2.5-pro"
+        # Example IDs; read from config and pick IDs with no routing scheduled
+        return "gemini-3.8-flash" if bucket < self.new_model_share else "gemini-3.6-flash"
 
 # Usage:
 # router = RolloutRouter(new_model_share=0.1)  # just change this to widen the canary
@@ -308,7 +404,7 @@ A few traps I've actually hit while running shadow traffic in anger.
 
 **Trap 1: re-executing side-effectful tools in the shadow path.** If your app uses Function Calling to send emails, write to a database, or charge a card, naively replaying the turn on the shadow model will re-execute those tools — and users will receive two emails. Shadow executions must replace tool bindings with dry-run stubs. Design this in from the start, not after the first incident.
 
-**Trap 2: forgetting to tune prompts for the new model.** A prompt optimised for Gemini 2.5 Pro may not be optimal for 3.x Pro. When you observe drift, be explicit about whether you're comparing (old model + old prompt) vs (new model + old prompt), or (old model + old prompt) vs (new model + new prompt). Those are different experiments and the decision rules differ.
+**Trap 2: forgetting to tune prompts for the new model.** A prompt tuned for one Flash generation may not be optimal for the next. When you observe drift, be explicit about whether you're comparing (old model + old prompt) vs (new model + old prompt), or (old model + old prompt) vs (new model + new prompt). Those are different experiments and the decision rules differ.
 
 **Trap 3: sampling over too short a window.** A single day of shadow data has strong weekday, hour-of-day, and campaign effects. Run the shadow for at least a full week before calling it representative. I've seen entirely different drift patterns between Tuesday noon and Saturday night on the same service.
 
@@ -318,13 +414,13 @@ A few traps I've actually hit while running shadow traffic in anger.
 
 ## A concrete migration timeline
 
-Putting the pieces together, here's what a 2.5 Pro → next-gen Pro migration looks like end to end.
+Putting the pieces together, here's what a `gemini-3.6-flash` → `gemini-3.8-flash` migration looks like end to end. Before day one, confirm on the deprecations page that neither ID is scheduled for routing.
 
 **Days 1–3: Build the shadow plumbing.** Create the Cloud Tasks queue, deploy the shadow worker on Cloud Run, and wire `ShadowQueueClient.enqueue_shadow` into the production path. Start at 10% sampling.
 
 **Days 4–10: Let data accumulate.** Don't touch the knobs. Let BigQuery fill up with comparison pairs. At the end of the week, compute similarity distributions, schema-mismatch rates, and task-specific metrics. Build a dashboard.
 
-**Day 11: Go/no-go decision.** Criteria I use: ≥98% of pairs score 0.85+ semantic similarity, <0.5% schema mismatch rate, task-specific metrics at parity or better. Miss any of the three? Optimise the prompt for the new model and extend the shadow window by 3–5 days.
+**Day 11: Go/no-go decision.** First, keep only pairs whose served `model_version` differs between sides. Then the criteria I use: ≥98% of pairs score 0.85+ semantic similarity, <0.5% schema mismatch rate, task-specific metrics at parity or better. Miss any of the three? Optimise the prompt for the new model and extend the shadow window by 3–5 days.
 
 **Days 12–14: Canary at 1%.** Flip `new_model_share` to 0.01. Watch support channels and error dashboards closely.
 
@@ -358,6 +454,7 @@ The enqueueing side is the easy part. The worker that actually runs the shadow c
 
 import asyncio
 import logging
+import os
 from google import genai
 from google.cloud import bigquery
 
@@ -369,7 +466,7 @@ SHADOW_SEMAPHORE = asyncio.Semaphore(32)  # cap concurrent shadow calls
 SHADOW_TIMEOUT = 30.0  # seconds
 
 async def handle_shadow(request_id: str, prompt: str, primary_response: str,
-                        shadow_model: str = "gemini-3-pro"):
+                        shadow_model: str = os.environ.get("SHADOW_MODEL", "gemini-3.8-flash")):
     async with SHADOW_SEMAPHORE:
         try:
             shadow_response = await asyncio.wait_for(
@@ -459,7 +556,7 @@ Shadow traffic is not free. It requires queue infrastructure, diff logic, and en
 
 **Deterministic tasks.** If your prompt is essentially "extract this field from this structured text," the behavior is unlikely to drift meaningfully. Unit tests plus a small regression suite is enough.
 
-**Same model family, same generation.** Migrating from `gemini-2.5-pro-preview-03-01` to `gemini-2.5-pro-preview-04-01` is a minor patch and rarely justifies a week of shadow. Still, a one-day shadow at 10% is a cheap insurance policy.
+**Same model family, same generation.** Moving between two dated snapshots of the same model is a minor patch and rarely justifies a week of shadow. Still, a one-day shadow at 10% is a cheap insurance policy.
 
 The sweet spot for shadow traffic is: non-trivial traffic volume, prompts where meaning can shift in subtle ways, and a major version bump in the model. That describes most migrations worth worrying about.
 
@@ -486,12 +583,13 @@ In my experience, the compounding value is substantial. The first migration took
 
 ## Don't trust the model IDs in the code samples
 
-The IDs in this article, such as `gemini-2.5-pro` and `gemini-3-pro`, are placeholders for the mechanism. I learned this the hard way: the morning after I finished a migration setup, every shadow call was failing with a 404, because the ID I had copied by hand was for a model that was no longer served. The error itself didn't hurt. Finding several days of comparison data empty did.
+The IDs in this article, such as `gemini-3.6-flash` and `gemini-3.8-flash`, are examples taken from the official model list as of November 2026. I learned this the hard way: the morning after I finished a migration setup, every shadow call was failing with a 404, because the ID I had copied by hand was for a model that was no longer served. The error itself didn't hurt. Finding several days of comparison data empty did.
 
 Before I turn shadow traffic on now, I check three things:
 
 - The official Gemini API models and deprecations pages: are both the old and new IDs still valid, and is a shutdown date listed?
 - Whether the new-model side points at a preview ID. Previews tend to have a short life, so they can disappear partway through a migration.
+- Whether either ID is listed as auto-routing to a successor. If so, the comparison won't hold.
 - Whether the IDs live in config or an environment variable instead of being hard-coded.
 
 Because the shadow path swallows its own errors, a wrong ID can sit unnoticed for a long time. I now track the shadow success rate as a metric and look at it a few hours after launch.
@@ -504,6 +602,6 @@ If you're staring at a looming Gemini model deprecation, the smallest useful ste
 
 Pick one endpoint — ideally the highest-traffic one — and wire up a 10% fire-and-forget shadow to the target model. Don't worry about dashboards yet.
 
-Let shadow data accumulate in BigQuery for three days. Manually eyeball ten pairs. You'll find at least one surprising divergence — that's the learning.
+Add a `model_version` column to the log, then let shadow data accumulate in BigQuery for three days. Manually eyeball ten pairs. You'll find at least one surprising divergence — that's the learning.
 
 Write what you found in a short note (for me, a memory file in my dev notes). The next migration will feel far less like a gamble, because you'll start it with pattern recognition instead of a blank slate.
