@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "TRANSCRIBE — 12/10 に Gemini Transcribe 1 が Interactions API で使えるようになりました",
-    "ARGON — 本日 12/15 から gemini-4-argon は gemini-4-carbon へ自動で振り替わり、AI Studio では選べません",
-    "RESUME — --resume で再開すると計画やログが消える、という報告が Gemini CLI に出ています",
-    "CACHE — 2027/1/12 から Gemini 4 のキャッシュ書き込みは入力単価の1.25倍に。残り28日、opt out も選べます",
-    "IMAGE — 外部 URL の画像で 429 が出るときは、Base64 か Files API に寄せる手があります",
-    "NEON — Argon の後は、深く考える用途なら Carbon、速さ重視なら Neon と用途で選べます",
+    "DECISION — 12/15 に Gemini Decision 2 が Decisions API で使えるように。出力トークンなしで yes/no の確率を返します",
+    "LYRIA4 — Lyria 4 が GA になりました。有料枠のみで1リクエスト $0.10、Lyria RealTime は停止済みです",
+    "TTS — gemini-3.1-flash-tts-preview は 12/18 に停止します。残り2日、gemini-3.8-flash-tts への移行を",
+    "ACP — ACP の接続を閉じても gemini と MCP のプロセスが残る、という報告が Gemini CLI に出ています",
+    "SCHEMA — 構造化出力は、responseSchema を小さく始めて1項目ずつ足すと、崩れた場所が分かります",
+    "CHAT — 長くなったチャットは、要点をまとめて新しいチャットで始め直すと答えが安定します",
   ],
   en: [
-    "TRANSCRIBE — Gemini Transcribe 1 landed in the Interactions API on 12/10",
-    "ARGON — As of today (12/15), gemini-4-argon routes to gemini-4-carbon and is no longer selectable in AI Studio",
-    "RESUME — Gemini CLI users report --resume wiping the session's plans and activity log",
-    "CACHE — From 2027/1/12, Gemini 4 cache writes cost 1.25x the input rate. 28 days left, and you can opt out",
-    "IMAGE — Hitting 429 with image URLs? Sending Base64 or using the Files API is an option",
-    "NEON — After Argon: pick Carbon for deeper reasoning, Neon when speed matters",
+    "DECISION — Gemini Decision 2 arrived in the Decisions API on 12/15, returning yes/no probabilities with zero output tokens",
+    "LYRIA4 — Lyria 4 is GA: paid tier only at $0.10 per request. Lyria RealTime has been shut down",
+    "TTS — gemini-3.1-flash-tts-preview shuts down on 12/18. 2 days left to move to gemini-3.8-flash-tts",
+    "ACP — Gemini CLI users report gemini and MCP processes left running after the ACP pipe closes",
+    "SCHEMA — For structured output, start with a small responseSchema and add one field at a time to spot what breaks",
+    "CHAT — When a chat runs long, summarize it and restart in a new chat for steadier answers",
   ]
 };
 
