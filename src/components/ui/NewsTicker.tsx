@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "DECISION — 12/15 に Gemini Decision 2 が Decisions API で使えるように。出力トークンなしで yes/no の確率を返します",
-    "CLI075 — Gemini CLI v0.75.0-preview.0 は、ワークスペースの .env からプロキシや TLS の設定を読まなくなりました",
-    "TTS — gemini-3.1-flash-tts-preview は 12/18 に停止します。残り1日、gemini-3.8-flash-tts への移行を",
-    "SHELL — CLI のシェルで nvm や rbenv のコマンドが見つからなくなった、という報告が出ています",
-    "JSON — 構造化出力は、ほかの API の JSON モードと同じく、型を小さく決めてから広げると崩れにくくなります",
-    "CHAT — 長くなったチャットは、要点をまとめて新しいチャットで始め直すと答えが安定します",
+    "LIVE1 — 12/16 に Gemini Live 1 が GA。Free・Paid の両方で、音声と映像のリアルタイム会話に使えます",
+    "CLI0741 — Gemini CLI の安定版が v0.74.1 に。拡張のコピー時に内容の署名を確かめる修正が入りました",
+    "TTS — gemini-3.1-flash-tts-preview は本日 12/18 に停止します。gemini-3.8-flash-tts への移行を",
+    "TOKENS — 日本語の長文が10万字を超えると、CLI のトークン見積もりが約6分の1に落ちる、という報告が出ています",
+    "STORE — 多言語の説明文を Gemini で下書きするときは、用語の対訳表を先に渡すと訳が揃いやすくなります",
+    "TEACH — 学習ツールを授業で使う前に、答えを先に出さない使い方を教員が一度試しておくと安心です",
   ],
   en: [
-    "DECISION — Gemini Decision 2 arrived in the Decisions API on 12/15, returning yes/no probabilities with zero output tokens",
-    "CLI075 — Gemini CLI v0.75.0-preview.0 no longer reads proxy and TLS variables from a workspace .env file",
-    "TTS — gemini-3.1-flash-tts-preview shuts down on 12/18. 1 day left to move to gemini-3.8-flash-tts",
-    "SHELL — Users report nvm and rbenv commands going missing in the CLI's shell tool",
-    "JSON — As with other APIs' JSON modes, structured output holds up best when you start with a small schema and grow it",
-    "CHAT — When a chat runs long, summarize it and restart in a new chat for steadier answers",
+    "LIVE1 — Gemini Live 1 went GA on 12/16 for real-time voice and video conversations, on both Free and Paid tiers",
+    "CLI0741 — Gemini CLI stable is now v0.74.1, adding content signatures when extensions are copied",
+    "TTS — gemini-3.1-flash-tts-preview shuts down today, 12/18. Time to move to gemini-3.8-flash-tts",
+    "TOKENS — Users report the CLI's token estimate dropping about 6x once non-ASCII text passes 100k characters",
+    "STORE — Drafting store text in several languages with Gemini? Share a glossary first for more consistent translations",
+    "TEACH — Before using the learning tools in class, try the don't-give-the-answer-first mode yourself once",
   ]
 };
 
