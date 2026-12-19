@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "LIVE1 — 12/16 に Gemini Live 1 が GA。Free・Paid の両方で、音声と映像のリアルタイム会話に使えます",
-    "CLI0741 — Gemini CLI の安定版が v0.74.1 に。拡張のコピー時に内容の署名を確かめる修正が入りました",
-    "TTS — gemini-3.1-flash-tts-preview は本日 12/18 に停止します。gemini-3.8-flash-tts への移行を",
-    "TOKENS — 日本語の長文が10万字を超えると、CLI のトークン見積もりが約6分の1に落ちる、という報告が出ています",
-    "STORE — 多言語の説明文を Gemini で下書きするときは、用語の対訳表を先に渡すと訳が揃いやすくなります",
-    "TEACH — 学習ツールを授業で使う前に、答えを先に出さない使い方を教員が一度試しておくと安心です",
+    "HELIUM — 12/18 に gemini-helium が GA。Free・Paid の両方で使え、gemini-4-hydrogen の後継です",
+    "CLI — Gemini CLI の安定版は v0.74.1、preview は v0.75.0-preview.1 です",
+    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り11日、1/1 から入力は $1.50 になります",
+    "TRUST — 信頼ダイアログに出ないリンク先のスキルが、信頼の後に読み込まれる、という報告が出ています",
+    "TTS — TTS プレビュー3種の停止日は 2027/1/30 です。移行先は gemini-3.8-flash-tts など",
+    "SCHEMA — 構造化出力を別の API に移すときは、小さな入力で返り方を先に比べると差が見つけやすくなります",
   ],
   en: [
-    "LIVE1 — Gemini Live 1 went GA on 12/16 for real-time voice and video conversations, on both Free and Paid tiers",
-    "CLI0741 — Gemini CLI stable is now v0.74.1, adding content signatures when extensions are copied",
-    "TTS — gemini-3.1-flash-tts-preview shuts down today, 12/18. Time to move to gemini-3.8-flash-tts",
-    "TOKENS — Users report the CLI's token estimate dropping about 6x once non-ASCII text passes 100k characters",
-    "STORE — Drafting store text in several languages with Gemini? Share a glossary first for more consistent translations",
-    "TEACH — Before using the learning tools in class, try the don't-give-the-answer-first mode yourself once",
+    "HELIUM — gemini-helium went GA on 12/18 on both Free and Paid tiers, succeeding gemini-4-hydrogen",
+    "CLI — Gemini CLI stable is v0.74.1, with v0.75.0-preview.1 on the preview channel",
+    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 11 days left before input rises to $1.50 on 1/1",
+    "TRUST — Users report symlinked workspace skills loading after trust, though the trust dialog never lists them",
+    "TTS — The three TTS preview models shut down on 2027/1/30. Move to gemini-3.8-flash-tts or similar",
+    "SCHEMA — Moving structured output to another API? Compare responses on a small input first to spot differences",
   ]
 };
 
