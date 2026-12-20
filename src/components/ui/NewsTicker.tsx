@@ -6,16 +6,16 @@ const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
     "HELIUM — 12/18 に gemini-helium が GA。Free・Paid の両方で使え、gemini-4-hydrogen の後継です",
     "CLI — Gemini CLI の安定版は v0.74.1、preview は v0.75.0-preview.1 です",
-    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り11日、1/1 から入力は $1.50 になります",
-    "TRUST — 信頼ダイアログに出ないリンク先のスキルが、信頼の後に読み込まれる、という報告が出ています",
+    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り10日、1/1 から入力は $1.50 になります",
+    "SESSION — Gemini CLI の自動削除で、minRetention より新しいセッションまで消える、という報告が出ています",
     "TTS — TTS プレビュー3種の停止日は 2027/1/30 です。移行先は gemini-3.8-flash-tts など",
     "SCHEMA — 構造化出力を別の API に移すときは、小さな入力で返り方を先に比べると差が見つけやすくなります",
   ],
   en: [
     "HELIUM — gemini-helium went GA on 12/18 on both Free and Paid tiers, succeeding gemini-4-hydrogen",
     "CLI — Gemini CLI stable is v0.74.1, with v0.75.0-preview.1 on the preview channel",
-    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 11 days left before input rises to $1.50 on 1/1",
-    "TRUST — Users report symlinked workspace skills loading after trust, though the trust dialog never lists them",
+    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 10 days left before input rises to $1.50 on 1/1",
+    "SESSION — Users report Gemini CLI cleanup deleting sessions newer than minRetention when maxCount is set",
     "TTS — The three TTS preview models shut down on 2027/1/30. Move to gemini-3.8-flash-tts or similar",
     "SCHEMA — Moving structured output to another API? Compare responses on a small input first to spot differences",
   ]
