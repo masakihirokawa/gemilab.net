@@ -19,12 +19,12 @@ const MEMBERSHIP_PER_PAGE = 30;
 
 const META = {
   ja: {
-    title: "メンバーシップ — Gemini Lab",
+    title: "メンバーシップ",
     description:
       `Gemini Lab メンバーシップで、プレミアム限定の上級ガイドやチュートリアルにアクセス。Pro プラン（${PRICES.ja.pro.replace("/月", "")}/月）と Premium プラン（${PRICES.ja.premium} 永久アクセス）をご用意しています。`,
   },
   en: {
-    title: "Membership — Gemini Lab",
+    title: "Membership",
     description:
       `Access exclusive premium guides and advanced tutorials with Gemini Lab Membership. Choose from Pro (${PRICES.en.pro.replace("/mo", "")}/mo) or Premium (${PRICES.en.premium} lifetime).`,
   },

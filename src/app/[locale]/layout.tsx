@@ -66,8 +66,15 @@ export default async function LocaleLayout({
               name: "Gemini Lab",
               url: "https://gemilab.net",
               logo: "https://gemilab.net/icon-512.png",
-              description: "Google Gemini の実践ガイド＆ナレッジベース",
-              founder: { "@type": "Person", name: "Masaki Hirokawa", url: "https://dolice.net" },
+              description: locale === "ja" ? "Google Gemini の実践ガイド＆ナレッジベース" : "Practical guides and notes on Google Gemini",
+              founder: {
+                "@type": "Person",
+                "@id": "https://gemilab.net/about#person",
+                name: "Masaki Hirokawa",
+                alternateName: "廣川政樹",
+                url: "https://dolice.net",
+                sameAs: ["https://dolice.net", "https://x.com/dolice", "https://www.instagram.com/dolice/", "https://www.youtube.com/@dolice.masakihirokawa", "https://note.com/dolice", "https://www.linkedin.com/in/dolice/"],
+              },
               sameAs: ["https://dolice.net"],
             }),
           }}

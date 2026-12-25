@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getArticlesByCategory, CATEGORIES } from "@/lib/content";
+import { buildHubPicks } from "@/lib/hub";
 import { LevelBadge } from "@/components/ui/LevelBadge";
 import { ArticlePagination } from "@/components/ui/ArticlePagination";
 import { siteOgImage } from "@/lib/og";
@@ -114,6 +115,8 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const catDesc = CATEGORY_DESC[category]?.[locale] || "";
   // カテゴリ一覧の構造化データ（2026-11-01）: CollectionPage＋パンくず。2 ページ目以降（noindex）には出さない
   const siteBase = locale === "ja" ? "https://gemilab.net" : "https://gemilab.net/en";
+  // 「まず読む記事」（1 ページ目のみ・2026-12-25）と、一覧の ItemList（検索に出している記事だけ）
+  const hubPicks = currentPage === 1 ? buildHubPicks(locale, category, allArticles) : [];
   const catLd = currentPage === 1 ? [
     {
       "@context": "https://schema.org",
@@ -123,6 +126,15 @@ export default async function CategoryPage({ params, searchParams }: Props) {
       url: `${siteBase}/articles/${category}`,
       inLanguage: locale === "ja" ? "ja" : "en",
       isPartOf: { "@type": "WebSite", name: "Gemini Lab", url: "https://gemilab.net" },
+      mainEntity: {
+        "@type": "ItemList",
+        itemListElement: articles.filter((a) => !a.noindex).slice(0, 20).map((a, i) => ({
+          "@type": "ListItem",
+          position: i + 1,
+          name: a.title,
+          url: `${siteBase}/articles/${a.category}/${a.slug}`,
+        })),
+      },
     },
     {
       "@context": "https://schema.org",
@@ -155,6 +167,19 @@ export default async function CategoryPage({ params, searchParams }: Props) {
           {catDesc}
         </p>
       </div>
+
+      {hubPicks.length > 0 && (
+        <nav className="hub-picks" aria-label={locale === "ja" ? "まず読む記事" : "Start here"}>
+          <h2 className="hub-picks-h">{locale === "ja" ? "まず読む記事" : "Start here"}</h2>
+          <ul>
+            {hubPicks.map((p) => (
+              <li key={p.href}>
+                <a href={p.href}>{p.title}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
 
       {/* Articles List */}
       {articles.length === 0 ? (
