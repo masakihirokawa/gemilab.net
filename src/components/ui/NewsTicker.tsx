@@ -5,19 +5,19 @@ import { useLocale } from "next-intl";
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
     "HELIUM — 12/18 に gemini-helium が GA。Free・Paid の両方で使え、gemini-4-hydrogen の後継です",
-    "CLI — Gemini CLI の安定版は v0.74.1、preview は v0.75.0-preview.1 です",
-    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り6日、1/1 から入力は $1.50 になります",
-    "REWIND — Gemini CLI で会話を圧縮すると、前の編集を /rewind で戻せなくなる、という報告が出ています",
-    "TTS — TTS プレビュー3種の停止日は 2027/1/30 です。移行先は gemini-3.8-flash-tts など",
-    "THINKING — Helium の思考レベルは既定が high です。替える前に low でも足りるか試すと、費用を抑えやすくなります",
+    "CACHE — 1/12 から Gemini 4 のキャッシュ書き込みは入力単価の1.25倍に。使い回しの少ない呼び出しは書き込みを止められます",
+    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り5日、1/1 から入力は $1.50 になります",
+    "COMPRESS — Gemini CLI で道具を何度も使う長い作業だと /compress が効かない、という報告が出ています",
+    "STYLE — Gemini アプリの「スタイル」に色や作風を登録しておくと、画像の雰囲気を揃えやすくなります",
+    "MAIL — AI が書いたお詫びメールは、次の連絡をいつするかが抜けがちです。送る前に日付を足しておくと安心です",
   ],
   en: [
     "HELIUM — gemini-helium went GA on 12/18 on both Free and Paid tiers, succeeding gemini-4-hydrogen",
-    "CLI — Gemini CLI stable is v0.74.1, with v0.75.0-preview.1 on the preview channel",
-    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 6 days left before input rises to $1.50 on 1/1",
-    "REWIND — A user reports Gemini CLI's /rewind losing track of earlier file edits once the chat is compressed",
-    "TTS — The three TTS preview models shut down on 2027/1/30. Move to gemini-3.8-flash-tts or similar",
-    "THINKING — Helium defaults to high thinking. Try low on your own task before switching to keep costs in check",
+    "CACHE — From 1/12, Gemini 4 cache writes cost 1.25x the input rate. You can turn writes off for prompts you rarely repeat",
+    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 5 days left before input rises to $1.50 on 1/1",
+    "COMPRESS — A user reports /compress doing nothing in Gemini CLI during long single-prompt runs with many tool calls",
+    "STYLE — Save your colors and look as a Style in the Gemini app to keep generated images consistent",
+    "MAIL — AI-written apology emails often skip when you'll follow up. Add a date before you send",
   ]
 };
 
