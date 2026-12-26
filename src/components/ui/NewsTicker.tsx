@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "HELIUM — 12/18 に gemini-helium が GA。Free・Paid の両方で使え、gemini-4-hydrogen の後継です",
-    "CACHE — 1/12 から Gemini 4 のキャッシュ書き込みは入力単価の1.25倍に。使い回しの少ない呼び出しは書き込みを止められます",
-    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り5日、1/1 から入力は $1.50 になります",
-    "COMPRESS — Gemini CLI で道具を何度も使う長い作業だと /compress が効かない、という報告が出ています",
-    "STYLE — Gemini アプリの「スタイル」に色や作風を登録しておくと、画像の雰囲気を揃えやすくなります",
-    "MAIL — AI が書いたお詫びメールは、次の連絡をいつするかが抜けがちです。送る前に日付を足しておくと安心です",
+    "LIVE1 — 12/16 に gemini-live-1 が GA。70以上の言語に対応し、Free と Paid の両方で使えます",
+    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り4日、1/1 から入力は $1.50、出力は $7.50 です",
+    "TIMEOUT — gemini mcp add の --timeout に 5s と書くと設定ファイルが壊れる、という報告。単位なしのミリ秒で指定します",
+    "TTS — 音声のプレビュー版3種は 1/30 に停止。移行先は gemini-3.8-flash-tts か flash-lite-tts です",
+    "CACHE — 1/12 に始まるキャッシュ書き込みの料金は、cache_control で止められます。指定は今から入れておけます",
+    "TASKS — 定期タスクに確認待ちの作業を混ぜると、そこで止まりがちです。確認が要るものは分けておくと安心です",
   ],
   en: [
-    "HELIUM — gemini-helium went GA on 12/18 on both Free and Paid tiers, succeeding gemini-4-hydrogen",
-    "CACHE — From 1/12, Gemini 4 cache writes cost 1.25x the input rate. You can turn writes off for prompts you rarely repeat",
-    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 5 days left before input rises to $1.50 on 1/1",
-    "COMPRESS — A user reports /compress doing nothing in Gemini CLI during long single-prompt runs with many tool calls",
-    "STYLE — Save your colors and look as a Style in the Gemini app to keep generated images consistent",
-    "MAIL — AI-written apology emails often skip when you'll follow up. Add a date before you send",
+    "LIVE1 — gemini-live-1 went GA on 12/16 with 70+ languages, on both Free and Paid tiers",
+    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 4 days left before input goes to $1.50 and output to $7.50 on 1/1",
+    "TIMEOUT — A user reports gemini mcp add --timeout 5s breaking settings.json. Pass plain milliseconds instead",
+    "TTS — Three preview TTS models shut down 1/30. Move to gemini-3.8-flash-tts or gemini-3.8-flash-lite-tts",
+    "CACHE — Paid cache writes start 1/12, and cache_control turns them off. You can add it to your requests now",
+    "TASKS — Scheduled tasks tend to stall when a step waits for your approval. Keep those steps in a separate task",
   ]
 };
 
