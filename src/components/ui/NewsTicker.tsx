@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "LIVE1 — 12/16 に gemini-live-1 が GA。70以上の言語に対応し、Free と Paid の両方で使えます",
-    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り4日、1/1 から入力は $1.50、出力は $7.50 です",
-    "TIMEOUT — gemini mcp add の --timeout に 5s と書くと設定ファイルが壊れる、という報告。単位なしのミリ秒で指定します",
-    "TTS — 音声のプレビュー版3種は 1/30 に停止。移行先は gemini-3.8-flash-tts か flash-lite-tts です",
+    "HELIUM — gemini-helium は PDF をページ画像だけで受け取るのが既定です。埋め込みテキストも要るときは content_layers で足せます",
+    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り3日、1/1 から入力は $1.50、出力は $7.50 です",
+    "DOTENV — gemini extensions config を workspace 指定で使うと .env の値が欠ける、という報告。先に控えを取っておくと安心です",
+    "VOICE — 音声対話の日本語は、文字起こしと実際の声が違うことがあるそうです。番号や日時は、音でも確かめておくと安心です",
     "CACHE — 1/12 に始まるキャッシュ書き込みの料金は、cache_control で止められます。指定は今から入れておけます",
-    "TASKS — 定期タスクに確認待ちの作業を混ぜると、そこで止まりがちです。確認が要るものは分けておくと安心です",
+    "TTS — 音声のプレビュー版3種は 1/30 に停止。移行先は gemini-3.8-flash-tts か flash-lite-tts です",
   ],
   en: [
-    "LIVE1 — gemini-live-1 went GA on 12/16 with 70+ languages, on both Free and Paid tiers",
-    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 4 days left before input goes to $1.50 and output to $7.50 on 1/1",
-    "TIMEOUT — A user reports gemini mcp add --timeout 5s breaking settings.json. Pass plain milliseconds instead",
-    "TTS — Three preview TTS models shut down 1/30. Move to gemini-3.8-flash-tts or gemini-3.8-flash-lite-tts",
+    "HELIUM — gemini-helium reads PDFs as page images only by default. Need the embedded text too? Add it with content_layers",
+    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 3 days left before input goes to $1.50 and output to $7.50 on 1/1",
+    "DOTENV — A user reports gemini extensions config cutting off .env values at workspace scope. Back up the file first",
+    "VOICE — In Japanese voice chats, the transcript and the audio don't always match. Listen back to numbers and dates",
     "CACHE — Paid cache writes start 1/12, and cache_control turns them off. You can add it to your requests now",
-    "TASKS — Scheduled tasks tend to stall when a step waits for your approval. Keep those steps in a separate task",
+    "TTS — Three preview TTS models shut down 1/30. Move to gemini-3.8-flash-tts or gemini-3.8-flash-lite-tts",
   ]
 };
 
