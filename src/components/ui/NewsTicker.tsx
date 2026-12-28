@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "HELIUM — gemini-helium は PDF をページ画像だけで受け取るのが既定です。埋め込みテキストも要るときは content_layers で足せます",
-    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り3日、1/1 から入力は $1.50、出力は $7.50 です",
-    "DOTENV — gemini extensions config を workspace 指定で使うと .env の値が欠ける、という報告。先に控えを取っておくと安心です",
-    "VOICE — 音声対話の日本語は、文字起こしと実際の声が違うことがあるそうです。番号や日時は、音でも確かめておくと安心です",
+    "AGENTS — Managed Agents の base_environment は 1/15 に廃止。複数の利用者がいるなら、名前の置き換えではなく Agent template へ",
+    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り2日、1/1 から入力は $1.50、出力は $7.50 です",
+    "MCPENV — gemini mcp add の --env で、値の途中の「=」から先が消える、という報告。登録した後に settings.json を見ておくと安心です",
     "CACHE — 1/12 に始まるキャッシュ書き込みの料金は、cache_control で止められます。指定は今から入れておけます",
-    "TTS — 音声のプレビュー版3種は 1/30 に停止。移行先は gemini-3.8-flash-tts か flash-lite-tts です",
+    "STYLE — Gemini アプリは、色や画風をそろえるなら「スタイル」、手順や資料も渡すなら「スキル」が向いているようです",
+    "HELIUM — gemini-helium は PDF をページ画像だけで受け取るのが既定です。埋め込みテキストも要るときは content_layers で足せます",
   ],
   en: [
-    "HELIUM — gemini-helium reads PDFs as page images only by default. Need the embedded text too? Add it with content_layers",
-    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 3 days left before input goes to $1.50 and output to $7.50 on 1/1",
-    "DOTENV — A user reports gemini extensions config cutting off .env values at workspace scope. Back up the file first",
-    "VOICE — In Japanese voice chats, the transcript and the audio don't always match. Listen back to numbers and dates",
+    "AGENTS — base_environment leaves Managed Agents on 1/15. Serving several users? Move to Agent templates, don't just rename the field",
+    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 2 days left before input goes to $1.50 and output to $7.50 on 1/1",
+    "MCPENV — A user reports gemini mcp add dropping part of an --env value that contains an equals sign. Check settings.json after adding",
     "CACHE — Paid cache writes start 1/12, and cache_control turns them off. You can add it to your requests now",
-    "TTS — Three preview TTS models shut down 1/30. Move to gemini-3.8-flash-tts or gemini-3.8-flash-lite-tts",
+    "STYLE — In the Gemini app, Styles suit colors and visual look, while Skills suit steps and reference files, one user finds",
+    "HELIUM — gemini-helium reads PDFs as page images only by default. Need the embedded text too? Add it with content_layers",
   ]
 };
 
