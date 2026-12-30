@@ -4,20 +4,20 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
+    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 で終了。1/1 から入力は $1.50、出力は $7.50 です",
+    "VERTEX — Vertex AI の Gemini 3.6・3.7 Flash は 1/28 に終了します。Gemini API とは日付が違うので、接続先の確認を",
     "AGENTS — Managed Agents の base_environment は 1/15 に廃止。複数の利用者がいるなら、名前の置き換えではなく Agent template へ",
-    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 まで。残り1日、1/1 から入力は $1.50、出力は $7.50 です",
-    "HOOKS — Gemini CLI で止めるつもりのフックが、何も出力しないと素通しになる、という報告。理由も書き出しておくと安心です",
-    "CACHE — 1/12 に始まるキャッシュ書き込みの料金は、cache_control で止められます。指定は今から入れておけます",
-    "HISTORY — Interactions API なら、会話の履歴を毎回送らずに続けられます。保存期間は有料枠で55日、無料枠で1日です",
-    "HELIUM — gemini-helium は PDF をページ画像だけで受け取るのが既定です。埋め込みテキストも要るときは content_layers で足せます",
+    "SUBAGENT — 同じ MCP サーバーを使うサブエージェントを並べると、片方が道具なしで動くことがある、という報告が出ています",
+    "HELIUM — 1/1 からは 3.8 Flash と Helium の入出力の単価が同じに。キャッシュの読み出しは Helium が半額です",
+    "OPENAI — OpenAI の gpt-4o と gpt-4.1 は 1/14 に API での提供が終わります。Gemini と併用している方は、呼び出しの棚卸しを",
   ],
   en: [
+    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. From 1/1, input is $1.50 and output is $7.50 per 1M tokens",
+    "VERTEX — Gemini 3.6 and 3.7 Flash shut down on Vertex AI on 1/28. The Gemini API has its own dates, so check where you connect",
     "AGENTS — base_environment leaves Managed Agents on 1/15. Serving several users? Move to Agent templates, don't just rename the field",
-    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. 1 day left before input goes to $1.50 and output to $7.50 on 1/1",
-    "HOOKS — A Gemini CLI hook that exits with code 2 but prints nothing may not block, a user reports. Print a reason too",
-    "CACHE — Paid cache writes start 1/12, and cache_control turns them off. You can add it to your requests now",
-    "HISTORY — The Interactions API can carry chat history for you. It's kept 55 days on the paid tier, 1 day on the free tier",
-    "HELIUM — gemini-helium reads PDFs as page images only by default. Need the embedded text too? Add it with content_layers",
+    "SUBAGENT — Run Gemini CLI subagents in parallel on one MCP server and one may lose its tools, a user reports",
+    "HELIUM — From 1/1, Gemini 3.8 Flash and Helium cost the same for input and output. Cached reads are half price on Helium",
+    "OPENAI — OpenAI retires gpt-4o and gpt-4.1 from its API on 1/14. Using them alongside Gemini? Find those calls now",
   ]
 };
 
