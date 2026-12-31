@@ -4,19 +4,19 @@ import { useLocale } from "next-intl";
 
 const NEWS_ITEMS: Record<string, string[]> = {
   ja: [
-    "PRICE — Gemini 3.8 Flash の導入価格は 12/31 で終了。1/1 から入力は $1.50、出力は $7.50 です",
-    "VERTEX — Vertex AI の Gemini 3.6・3.7 Flash は 1/28 に終了します。Gemini API とは日付が違うので、接続先の確認を",
-    "AGENTS — Managed Agents の base_environment は 1/15 に廃止。複数の利用者がいるなら、名前の置き換えではなく Agent template へ",
-    "SUBAGENT — 同じ MCP サーバーを使うサブエージェントを並べると、片方が道具なしで動くことがある、という報告が出ています",
-    "HELIUM — 1/1 からは 3.8 Flash と Helium の入出力の単価が同じに。キャッシュの読み出しは Helium が半額です",
+    "PRICE — Gemini 3.8 Flash は 1/1 から入力 $1.50、出力 $7.50 に。キャッシュの読み出しと保管の単価も2倍になりました",
+    "AGENTS — Managed Agents の base_environment は 1/15 に廃止。残り14日です。複数の利用者がいるなら Agent template へ",
+    "GREP — ripgrep の無い環境では、Gemini CLI の検索があるはずのファイルを見落とすことがある、という報告が出ています",
+    "MINIS — Workspace に見覚えのない「Personal minis」のグループ。ある管理者が監査ログを見ると、作ったのは Google のシステムでした",
+    "MINUTES — 「金曜日まで」が、AI の議事録で「今週の金曜日」に変わった例。期限は元の発言と照らしておくと安心です",
     "OPENAI — OpenAI の gpt-4o と gpt-4.1 は 1/14 に API での提供が終わります。Gemini と併用している方は、呼び出しの棚卸しを",
   ],
   en: [
-    "PRICE — Gemini 3.8 Flash intro pricing ends 12/31. From 1/1, input is $1.50 and output is $7.50 per 1M tokens",
-    "VERTEX — Gemini 3.6 and 3.7 Flash shut down on Vertex AI on 1/28. The Gemini API has its own dates, so check where you connect",
-    "AGENTS — base_environment leaves Managed Agents on 1/15. Serving several users? Move to Agent templates, don't just rename the field",
-    "SUBAGENT — Run Gemini CLI subagents in parallel on one MCP server and one may lose its tools, a user reports",
-    "HELIUM — From 1/1, Gemini 3.8 Flash and Helium cost the same for input and output. Cached reads are half price on Helium",
+    "PRICE — Gemini 3.8 Flash now costs $1.50 input and $7.50 output per 1M tokens. Cached reads and storage doubled on 1/1 too",
+    "AGENTS — base_environment leaves Managed Agents on 1/15, 14 days from now. Serving several users? Move to Agent templates",
+    "GREP — Without ripgrep installed, Gemini CLI search can miss files that are there and say nothing, a user reports",
+    "MINIS — Spotted a Personal minis group you never made in Workspace? One admin's audit log showed Google's own system created it",
+    "MINUTES — \"By Friday\" became \"by this Friday\" in one set of AI meeting notes. Check deadlines against what was said",
     "OPENAI — OpenAI retires gpt-4o and gpt-4.1 from its API on 1/14. Using them alongside Gemini? Find those calls now",
   ]
 };
